@@ -381,6 +381,21 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         }
     }
 
+    // "到期" belongs to BOTH L01 and L03; deterministically sync dual membership.
+    auto syncDue = [&](const char* srcId, const char* dstId) {
+        auto it = hits.find(srcId);
+        if (it == hits.end()) return;
+        const auto& srcKws = it->second.first;
+        if (std::find(srcKws.begin(), srcKws.end(), "到期") == srcKws.end()) return;
+        auto& [dstKws, dstEvs] = hits[dstId];
+        if (std::find(dstKws.begin(), dstKws.end(), "到期") == dstKws.end())
+            dstKws.push_back("到期");
+        if (dstEvs.empty() && !it->second.second.empty())
+            dstEvs.push_back(it->second.second.front());
+    };
+    syncDue("L01", "L03");
+    syncDue("L03", "L01");
+
     bool anyLending = false, anyGaming = false;
     nlohmann::json lending = nlohmann::json::array();
     nlohmann::json gaming = nlohmann::json::array();

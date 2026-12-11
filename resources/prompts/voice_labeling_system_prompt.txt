@@ -21,6 +21,6 @@ Rules for t and h:
 - If any L01-L04 matched and no G01-G02 -> t="lending".
 - If any G01-G02 matched and no L01-L04 -> t="gaming".
 - If both L01-L04 and G01-G02 matched -> t="both".
-- If h=[] and transcript is voicemail/carrier/OTP/too fragmented -> t="unknown".
-- If h=[] and transcript has clear human/business dialogue unrelated to lending or gaming -> t="other".
+- If h=[] and transcript is voicemail/carrier/OTP/bare name-check or intro with no business topic/too fragmented -> t="unknown".
+- If h=[] and transcript has clear non-lending, non-gaming business or personal dialogue -> t="other".
 - "c" is continuous confidence 0.00-1.00.
