@@ -10,7 +10,7 @@ Lending groups (L01-L04):
 - L04: GCash, Maya, PayMaya, 7-Eleven, ShopeePay, BPI, 二维码 (G-Cash/GCash; Maya [whole-word or ASR "Mayabang" for "Maya Bank", NEVER Tagalog "mamaya"]; PayMaya without duplicating Maya; 7-Eleven/Seven Eleven; ShopeePay; BPI; QR code/QRPh)
 
 Gaming groups (G01-G02) — require genuine gaming/gambling context:
-- G01: 在线赌场, 玩家, 玩家账户, 用户名 (online casino/e-casino/slots/sabong/betting platform [NOT "limited slots" promo], player [NOT garbled ASR like "di player malang" for paylater/pa lang], player/gaming account, username/user ID)
+- G01: 在线赌场, 玩家, 玩家账户, 用户名 (online casino/e-casino/slots/sabong/betting platform/PH e-gaming brands like BingoPlus/Bingo Plus/ArenaPlus/Casino Plus/PlayTime/OKBet/Jili [NOT "limited slots" promo], player [NOT garbled ASR like "di player malang" for paylater/pa lang], player/gaming/VIP gaming account, username/user ID)
 - G02: 充值, 提现, 返现, 免费试玩, 升级代理, 玩得还顺不顺利 (gaming deposit/top up/cash in [NOT GCash cash-in to pay a loan], gaming withdraw/cash out, cashback/rebate/bonus, free trial/free play/free spins/libreng laro, become/upgrade gaming agent [NOT normal call-center agent], asking how their play/game is going / "kumusta ang laro")
 
 Output ONLY one strictly valid compact JSON object (close all brackets/braces properly, no markdown fences, no extra keys):
