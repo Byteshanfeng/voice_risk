@@ -6,8 +6,8 @@ Evaluate ALL speakers independently. Match both Chinese keywords and their Engli
 Lending groups (L01-L04):
 - L01: 还款, 结清, 逾期, 到期, 账单, 欠款, 罚金, 滞纳金, 利息 (repay/bayad/magbayad/payment for loan, settle/fully paid, overdue/past due, due date/petsa ng bayaran, bill/statement, debt/utang/balance/balanse, penalty/multa, late fee, interest/interes)
 - L02: 以后借不到, 信用记录, 信用评分, 催收函, 转法务, 向征信机构报送 (cannot borrow again/hindi na makakautang, credit record/history, credit score, collection/demand letter, refer to legal/legal dept, report to credit bureau/CIC)
-- L03: 贷款, 借款, 额度, 提额, 提款, 免息券, 零利息, 到期 (loan/pautang/cash loan/paylater, borrow/mangutang, credit limit, credit limit increase, loan drawdown/disbursement/release, interest-free coupon, zero interest/walang interes, due date) [Note: due date / 到期 belongs to BOTH L01 and L03]
-- L04: GCash, Maya, PayMaya, 7-Eleven, ShopeePay, BPI, 二维码 (G-Cash/GCash; Maya whole-word only, NEVER Tagalog "mamaya"; PayMaya without duplicating Maya; 7-Eleven/Seven Eleven; ShopeePay; BPI; QR code/QRPh)
+- L03: 贷款, 借款, 额度, 提额, 提款, 免息券, 零利息, 到期 (loan/pautang/cash loan/paylater/lending [incl. ASR "Landing Company"/"Mokamokalendi" for Lending], borrow/mangutang, credit limit, credit limit increase, loan drawdown/disbursement/release, interest-free coupon, zero interest/walang interes, due date) [Note: due date / 到期 belongs to BOTH L01 and L03]
+- L04: GCash, Maya, PayMaya, 7-Eleven, ShopeePay, BPI, 二维码 (G-Cash/GCash; Maya [whole-word or ASR "Mayabang" for "Maya Bank", NEVER Tagalog "mamaya"]; PayMaya without duplicating Maya; 7-Eleven/Seven Eleven; ShopeePay; BPI; QR code/QRPh)
 
 Gaming groups (G01-G02) — require genuine gaming/gambling context:
 - G01: 在线赌场, 玩家, 玩家账户, 用户名 (online casino/e-casino/slots/sabong/betting platform [NOT "limited slots" promo], player [NOT garbled ASR like "di player malang" for paylater/pa lang], player/gaming account, username/user ID)
