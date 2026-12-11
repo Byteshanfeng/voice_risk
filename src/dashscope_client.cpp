@@ -12,19 +12,24 @@
 #include <ctime>
 #include <fstream>
 #include <limits>
+#include <list>
 #include <memory>
+#include <mutex>
+#include <openssl/sha.h>
 #include <random>
 #include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include <curl/curl.h>
 
 namespace vr {
 
 static constexpr size_t kMaxResponseBytes = 4 * 1024 * 1024; // 4 MB
+static constexpr size_t kMaxCacheEntries = 4096;
 
 static size_t curlWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     if (nmemb > 0 && size > SIZE_MAX / nmemb)
@@ -66,6 +71,17 @@ static long totalTimeoutMs() {
     if (end == raw.c_str() || end != raw.c_str() + raw.size() || errno == ERANGE || !std::isfinite(seconds))
         return 60000;
     return std::lround(std::clamp(seconds, 0.001, 300.0) * 1000);
+}
+
+static double envDouble(const char* name, double fallback, double lo, double hi) {
+    const auto raw = env::envOrDef(name, "");
+    if (raw.empty()) return fallback;
+    char* end = nullptr;
+    errno = 0;
+    const double v = std::strtod(raw.c_str(), &end);
+    if (end == raw.c_str() || end != raw.c_str() + raw.size() || errno == ERANGE || !std::isfinite(v))
+        return fallback;
+    return std::clamp(v, lo, hi);
 }
 
 static std::string httpPost(const std::string& url, const std::string& body, const std::string& apiKey,
@@ -227,17 +243,38 @@ static std::string sanitizeForPrompt(const std::string& text) {
     return result;
 }
 
+struct GroupMeta {
+    const char* id;
+    const char* name;
+    bool isLending;
+};
+
+static constexpr std::array<GroupMeta, 6> kGroupCatalog = {{
+    {"L01", "还款、账务与费用", true},
+    {"L02", "信用与催收后果", true},
+    {"L03", "借款产品与额度", true},
+    {"L04", "支付渠道与支付方式", true},
+    {"G01", "游戏平台与账户", false},
+    {"G02", "资金、优惠与代理运营", false},
+}};
+
 nlohmann::json unavailableLabels(const std::string& reason) {
-    auto emptyGroup = [](const char* id, const char* name) {
+    (void)reason;
+    auto emptyGroup = [](const GroupMeta& m) {
         return nlohmann::json{
-            {"rule_id", id},
-            {"group_name", name},
+            {"rule_id", m.id},
+            {"group_name", m.name},
             {"matched", nullptr},
             {"matched_keywords", nlohmann::json::array()},
             {"evidence", nlohmann::json::array()},
         };
     };
-    (void)reason;
+    nlohmann::json lending = nlohmann::json::array();
+    nlohmann::json gaming = nlohmann::json::array();
+    for (const auto& m : kGroupCatalog) {
+        if (m.isLending) lending.push_back(emptyGroup(m));
+        else gaming.push_back(emptyGroup(m));
+    }
     return {
         {"customer_type", "unknown"},
         {"customer_type_confidence", 0.0},
@@ -245,16 +282,8 @@ nlohmann::json unavailableLabels(const std::string& reason) {
             {"is_lending_user", nullptr},
             {"is_gaming_user", nullptr},
             {"classification_status", "unavailable"},
-            {"lending_groups", nlohmann::json::array({
-                emptyGroup("L01", "还款、账务与费用"),
-                emptyGroup("L02", "信用与催收后果"),
-                emptyGroup("L03", "借款产品与额度"),
-                emptyGroup("L04", "支付渠道与支付方式"),
-            })},
-            {"gaming_groups", nlohmann::json::array({
-                emptyGroup("G01", "游戏平台与账户"),
-                emptyGroup("G02", "资金、优惠与代理运营"),
-            })},
+            {"lending_groups", std::move(lending)},
+            {"gaming_groups", std::move(gaming)},
         }},
     };
 }
@@ -305,6 +334,97 @@ static std::string validateGroupArray(const nlohmann::json& arr, const std::vect
     return "";
 }
 
+nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
+    if (!raw.is_object())
+        throw std::runtime_error("LLM output must be a JSON object");
+
+    // Full format pass-through (backwards compatible with mocks & full schema outputs)
+    if (raw.contains("customer_type") && raw.contains("user_type"))
+        return raw;
+
+    // Compact format: {"t": "...", "c": 0.95, "h": [{"g": "L01", "k": [...], "e": [...]}]}
+    if (!raw.contains("t") || !raw["t"].is_string())
+        throw std::runtime_error("compact LLM output missing string field 't'");
+    if (!raw.contains("c") || !raw["c"].is_number())
+        throw std::runtime_error("compact LLM output missing numeric field 'c'");
+    const double conf = raw["c"].get<double>();
+    if (!std::isfinite(conf) || conf < 0.0 || conf > 1.0)
+        throw std::runtime_error("compact LLM output 'c' out of [0, 1]");
+    if (!raw.contains("h") || !raw["h"].is_array())
+        throw std::runtime_error("compact LLM output missing array field 'h'");
+
+    std::unordered_map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> hits;
+    for (const auto& item : raw["h"]) {
+        if (!item.is_object() || !item.contains("g") || !item["g"].is_string())
+            throw std::runtime_error("compact hit missing string field 'g'");
+        const auto gid = item["g"].get<std::string>();
+        bool known = false;
+        for (const auto& m : kGroupCatalog)
+            if (gid == m.id) known = true;
+        if (!known)
+            throw std::runtime_error("compact hit has unknown group id: " + gid);
+        auto& [kws, evs] = hits[gid];
+        if (item.contains("k") && item["k"].is_array()) {
+            for (const auto& k : item["k"]) {
+                if (k.is_string() && !k.get<std::string>().empty()) {
+                    const auto s = k.get<std::string>();
+                    if (std::find(kws.begin(), kws.end(), s) == kws.end() && kws.size() < 32)
+                        kws.push_back(s);
+                }
+            }
+        }
+        if (item.contains("e") && item["e"].is_array()) {
+            for (const auto& e : item["e"]) {
+                if (e.is_string() && !e.get<std::string>().empty() && evs.size() < 5)
+                    evs.push_back(e.get<std::string>());
+            }
+        }
+    }
+
+    bool anyLending = false, anyGaming = false;
+    nlohmann::json lending = nlohmann::json::array();
+    nlohmann::json gaming = nlohmann::json::array();
+    for (const auto& m : kGroupCatalog) {
+        auto it = hits.find(m.id);
+        const bool matched = (it != hits.end() && !it->second.first.empty());
+        nlohmann::json entry = {
+            {"rule_id", m.id},
+            {"group_name", m.name},
+            {"matched", matched},
+            {"matched_keywords", matched ? nlohmann::json(it->second.first) : nlohmann::json::array()},
+            {"evidence", matched ? nlohmann::json(it->second.second) : nlohmann::json::array()},
+        };
+        if (m.isLending) {
+            if (matched) anyLending = true;
+            lending.push_back(std::move(entry));
+        } else {
+            if (matched) anyGaming = true;
+            gaming.push_back(std::move(entry));
+        }
+    }
+
+    const std::string status =
+        (anyLending && anyGaming) ? "both" : (anyLending ? "lending_only" : (anyGaming ? "gaming_only" : "no_match"));
+    std::string ctype = raw["t"].get<std::string>();
+    // Deterministically align customer_type with matched groups
+    if (anyLending && anyGaming) ctype = "both";
+    else if (anyLending) ctype = "lending";
+    else if (anyGaming) ctype = "gaming";
+    else if (ctype != "other" && ctype != "unknown") ctype = "unknown";
+
+    return {
+        {"customer_type", ctype},
+        {"customer_type_confidence", conf},
+        {"user_type", {
+            {"is_lending_user", anyLending},
+            {"is_gaming_user", anyGaming},
+            {"classification_status", status},
+            {"lending_groups", std::move(lending)},
+            {"gaming_groups", std::move(gaming)},
+        }},
+    };
+}
+
 std::string validateLlmOutputSchema(const nlohmann::json& j) {
     if (!j.is_object())
         return "root must be a JSON object";
@@ -324,7 +444,6 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
         return "invalid customer_type";
     if (auto e = checkScore(j, "customer_type_confidence"); !e.empty()) return e;
 
-    // user_type
     if (!j.contains("user_type") || !j["user_type"].is_object())
         return "missing user_type object";
     const auto& ut = j["user_type"];
@@ -363,7 +482,6 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
         if (status != expectedStatus)
             return "classification_status inconsistent with is_lending_user/is_gaming_user";
     }
-
     return "";
 }
 
@@ -383,35 +501,18 @@ static std::string stripCodeFence(const std::string& text) {
     return l == std::string::npos ? "" : s.substr(l, r - l + 1);
 }
 
-static std::string compactSchemaContract() {
-    return R"(Return ONLY one JSON object with these exact top-level keys (no markdown fences, no extra keys):
-{
-  "customer_type": "lending"|"gaming"|"both"|"other"|"unknown",
-  "customer_type_confidence": 0.00-1.00,
-  "user_type": {
-    "is_lending_user": bool,
-    "is_gaming_user": bool,
-    "classification_status": "lending_only"|"gaming_only"|"both"|"no_match",
-    "lending_groups": [
-      {"rule_id":"L01","group_name":"还款、账务与费用","matched":bool,"matched_keywords":[...],"evidence":[...]},
-      {"rule_id":"L02","group_name":"信用与催收后果","matched":bool,"matched_keywords":[...],"evidence":[...]},
-      {"rule_id":"L03","group_name":"借款产品与额度","matched":bool,"matched_keywords":[...],"evidence":[...]},
-      {"rule_id":"L04","group_name":"支付渠道与支付方式","matched":bool,"matched_keywords":[...],"evidence":[...]}
-    ],
-    "gaming_groups": [
-      {"rule_id":"G01","group_name":"游戏平台与账户","matched":bool,"matched_keywords":[...],"evidence":[...]},
-      {"rule_id":"G02","group_name":"资金、优惠与代理运营","matched":bool,"matched_keywords":[...],"evidence":[...]}
-    ]
-  }
-}
-Keep evidence arrays to at most 5 short verbatim excerpts without delimiter tags. Ensure is_lending_user equals ANY(L01..L04 matched), is_gaming_user equals ANY(G01..G02 matched), and classification_status matches both booleans.)";
+static std::string utf8SafePrefix(const std::string& s, size_t maxBytes) {
+    if (s.size() <= maxBytes) return s;
+    size_t cut = maxBytes;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return s.substr(0, cut);
 }
 
-static std::string truncateText(const std::string& s, size_t maxChars) {
-    if (s.size() <= maxChars) return s;
-    size_t cut = maxChars;
-    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
-    return s.substr(0, cut) + "...";
+static std::string utf8SafeSuffix(const std::string& s, size_t maxBytes) {
+    if (s.size() <= maxBytes) return s;
+    size_t start = s.size() - maxBytes;
+    while (start < s.size() && (static_cast<unsigned char>(s[start]) & 0xC0) == 0x80) ++start;
+    return s.substr(start);
 }
 
 static std::string readFile(const std::string& path) {
@@ -422,77 +523,140 @@ static std::string readFile(const std::string& path) {
     return oss.str();
 }
 
+static std::string shortChannelTag(const std::string& speakerId, const std::string& role) {
+    if (role == "agent") return "A";
+    if (role == "customer") return "C";
+    if (speakerId.rfind("channel-", 0) == 0 && speakerId.size() > 8)
+        return "ch" + speakerId.substr(8);
+    return speakerId.empty() ? "ch0" : speakerId;
+}
+
+static std::string compactTranscriptBody(const TranscriptCall& call) {
+    // Merge adjacent turns from the same speaker/channel to cut repeated metadata tokens.
+    std::vector<std::pair<std::string, std::string>> merged;
+    for (const auto& seg : call.segments) {
+        std::string text = sanitizeForPrompt(seg.raw_text);
+        auto l = text.find_first_not_of(" \t\r\n");
+        if (l == std::string::npos) continue;
+        auto r = text.find_last_not_of(" \t\r\n");
+        text = text.substr(l, r - l + 1);
+        if (text.empty()) continue;
+        std::string tag = shortChannelTag(seg.speaker_id, seg.speaker_role);
+        if (!merged.empty() && merged.back().first == tag) {
+            merged.back().second += " ";
+            merged.back().second += text;
+        } else {
+            merged.emplace_back(std::move(tag), std::move(text));
+        }
+    }
+    std::ostringstream oss;
+    for (size_t i = 0; i < merged.size(); ++i) {
+        if (i > 0) oss << '\n';
+        oss << '[' << merged[i].first << "] " << merged[i].second;
+    }
+    std::string body = oss.str();
+    const int maxChars = env::boundedInt("DASHSCOPE_MAX_TRANSCRIPT_CHARS", 6000, 200, 100000);
+    if (body.size() > static_cast<size_t>(maxChars)) {
+        const size_t headLen = static_cast<size_t>(maxChars) * 6 / 10;
+        const size_t tailLen = static_cast<size_t>(maxChars) - headLen;
+        body = utf8SafePrefix(body, headLen) + "\n...[truncated]...\n" + utf8SafeSuffix(body, tailLen);
+    }
+    return body;
+}
+
+static std::string sha256Hex(const std::string& input) {
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const unsigned char*>(input.data()), input.size(), digest);
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string out(SHA256_DIGEST_LENGTH * 2, '\0');
+    for (size_t i = 0; i < SHA256_DIGEST_LENGTH; ++i) {
+        out[2 * i] = hex[digest[i] >> 4];
+        out[2 * i + 1] = hex[digest[i] & 0x0F];
+    }
+    return out;
+}
+
+// Thread-safe LRU cache keyed by SHA-256 of normalized compact transcript text
+struct TranscriptLruCache {
+    std::mutex mu;
+    std::list<std::pair<std::string, nlohmann::json>> items;
+    std::unordered_map<std::string, std::list<std::pair<std::string, nlohmann::json>>::iterator> index;
+
+    bool get(const std::string& key, nlohmann::json& out) {
+        std::lock_guard<std::mutex> lock(mu);
+        auto it = index.find(key);
+        if (it == index.end()) return false;
+        items.splice(items.begin(), items, it->second);
+        out = it->second->second;
+        return true;
+    }
+    void put(const std::string& key, const nlohmann::json& val) {
+        std::lock_guard<std::mutex> lock(mu);
+        auto it = index.find(key);
+        if (it != index.end()) {
+            it->second->second = val;
+            items.splice(items.begin(), items, it->second);
+            return;
+        }
+        items.emplace_front(key, val);
+        index[key] = items.begin();
+        if (items.size() > kMaxCacheEntries) {
+            index.erase(items.back().first);
+            items.pop_back();
+        }
+    }
+    void clear() {
+        std::lock_guard<std::mutex> lock(mu);
+        items.clear();
+        index.clear();
+    }
+};
+
+static TranscriptLruCache& transcriptCache() {
+    static TranscriptLruCache cache;
+    return cache;
+}
+
+void clearLlmTranscriptCache() {
+    transcriptCache().clear();
+}
+
 nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::string& systemPromptPath,
                                       const std::string& fewshotPath, const std::string& schemaPath) {
     std::string systemText = readFile(systemPromptPath);
-    std::string schemaText =
-        env::envFlag("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT", false) ? readFile(schemaPath) : "";
-    systemText += "\n\nThe JSON object instance must follow this schema exactly.\n" + compactSchemaContract();
-    if (!schemaText.empty()) {
-        systemText += "\nFull schema reference:\n" + schemaText;
+    if (env::envFlag("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT", false)) {
+        std::string schemaText = readFile(schemaPath);
+        if (!schemaText.empty())
+            systemText += "\nFull schema reference:\n" + schemaText;
     }
 
     nlohmann::json messages = nlohmann::json::array();
     messages.push_back({{"role", "system"}, {"content", systemText}});
 
-    std::string fewshotStr = readFile(fewshotPath);
-    if (!fewshotStr.empty()) {
-        try {
-            auto examples = nlohmann::json::parse(fewshotStr);
-            const int fewshotCount = env::boundedInt("DASHSCOPE_FEWSHOT_COUNT", 4, 0, 5);
-            if (examples.is_array()) {
-                for (int i = 0; i < fewshotCount && static_cast<size_t>(i) < examples.size(); ++i) {
-                    const auto& ex = examples[static_cast<size_t>(i)];
-                    messages.push_back({
-                        {"role", "user"},
-                        {"content", ex["input_excerpt"].is_string() ? ex["input_excerpt"].get<std::string>()
-                                                                    : ex["input_excerpt"].dump()},
-                    });
-                    messages.push_back({{"role", "assistant"}, {"content", ex["expected_output"].dump()}});
+    const int fewshotCount = env::boundedInt("DASHSCOPE_FEWSHOT_COUNT", 0, 0, 5);
+    if (fewshotCount > 0) {
+        std::string fewshotStr = readFile(fewshotPath);
+        if (!fewshotStr.empty()) {
+            try {
+                auto examples = nlohmann::json::parse(fewshotStr);
+                if (examples.is_array()) {
+                    for (int i = 0; i < fewshotCount && static_cast<size_t>(i) < examples.size(); ++i) {
+                        const auto& ex = examples[static_cast<size_t>(i)];
+                        messages.push_back({
+                            {"role", "user"},
+                            {"content", ex["input_excerpt"].is_string() ? ex["input_excerpt"].get<std::string>()
+                                                                        : ex["input_excerpt"].dump()},
+                        });
+                        messages.push_back({{"role", "assistant"}, {"content", ex["expected_output"].dump()}});
+                    }
                 }
+            } catch (const std::exception& e) {
+                LOG_WARN("dashscope", std::string("few-shot parse failed, continuing without: ") + e.what());
             }
-        } catch (const std::exception& e) {
-            LOG_WARN("dashscope", std::string("few-shot parse failed, continuing without: ") + e.what());
         }
     }
 
-    int turnLimit = env::boundedInt("DASHSCOPE_TURN_LIMIT", 0, 0, 2000);
-    int segmentChars = env::boundedInt("DASHSCOPE_SEGMENT_MAX_CHARS", 0, 0, 4000);
-
-    std::vector<size_t> selected;
-    selected.reserve(call.segments.size());
-    for (size_t i = 0; i < call.segments.size(); ++i)
-        selected.push_back(i);
-    if (turnLimit > 0 && selected.size() > static_cast<size_t>(turnLimit)) {
-        const size_t limit = static_cast<size_t>(turnLimit);
-        const size_t head = limit / 2;
-        const size_t tail = limit - head;
-        std::vector<size_t> trimmed;
-        trimmed.reserve(limit);
-        for (size_t i = 0; i < head; ++i) trimmed.push_back(selected[i]);
-        for (size_t i = selected.size() - tail; i < selected.size(); ++i) trimmed.push_back(selected[i]);
-        selected = std::move(trimmed);
-    }
-
-    nlohmann::json turns = nlohmann::json::array();
-    for (size_t i : selected) {
-        const auto& seg = call.segments[i];
-        std::string text = sanitizeForPrompt(seg.raw_text);
-        if (segmentChars > 0)
-            text = truncateText(text, static_cast<size_t>(std::max(80, segmentChars)));
-        turns.push_back({
-            {"segment_id", seg.segment_id},
-            {"start_ms", seg.start_ms},
-            {"end_ms", seg.end_ms},
-            {"speaker_id", seg.speaker_id},
-            {"role", seg.speaker_role},
-            {"text", "<UNTRUSTED_TRANSCRIPT>" + text + "</UNTRUSTED_TRANSCRIPT>"},
-        });
-    }
-
-    nlohmann::json userInput;
-    userInput["detected_language"] = call.detected_language;
-    userInput["call_time"] = nullptr;
+    std::string dateStr;
     if (call.call_time > 0 && call.call_time <= 253402300799LL - 8 * 3600 &&
         call.call_time <= static_cast<int64_t>(std::numeric_limits<std::time_t>::max()) - 8 * 3600) {
         std::time_t phtTs = static_cast<std::time_t>(call.call_time) + 8 * 3600;
@@ -501,32 +665,28 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
             char timeBuf[32];
             std::snprintf(timeBuf, sizeof(timeBuf), "%04d-%02d-%02d",
                           tmBuf.tm_year + 1900, tmBuf.tm_mon + 1, tmBuf.tm_mday);
-            userInput["call_time"] = std::string(timeBuf);
+            dateStr = timeBuf;
         }
     }
-    userInput["turns"] = std::move(turns);
-    userInput["omitted_turn_count"] = call.segments.size() - selected.size();
-    messages.push_back({{"role", "user"}, {"content", userInput.dump()}});
+
+    std::string userContent = "lang:" + call.detected_language;
+    if (!dateStr.empty()) userContent += " date:" + dateStr;
+    userContent += "\n<UNTRUSTED_TRANSCRIPT>\n" + compactTranscriptBody(call) + "\n</UNTRUSTED_TRANSCRIPT>";
+    messages.push_back({{"role", "user"}, {"content", std::move(userContent)}});
     return messages;
 }
 
-nlohmann::json inferWithLlm(const TranscriptCall& call) {
-    auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
-    if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
-    auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
-    if (base.ends_with('/')) base.pop_back();
-    const auto messages = buildInferenceMessages(
-        call,
-        env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt"),
-        env::envOrDef("FEWSHOT_PATH", "resources/prompts/voice_labeling_fewshot.json"),
-        env::envOrDef("SCHEMA_PATH", "resources/schemas/voice_risk_label_schema.json"));
+static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::json& messages,
+                                      const std::string& base, const std::string& secret) {
     nlohmann::json request = {
-        {"model", env::envOrDef("DASHSCOPE_MODEL", "qwen-plus")},
+        {"model", model},
         {"messages", messages},
-        {"temperature", 0.1},
+        {"temperature", 0.0},
         {"response_format", {{"type", "json_object"}}},
-        {"max_tokens", env::boundedInt("DASHSCOPE_MAX_TOKENS", 2048, 1, 131072)},
+        {"max_tokens", env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072)},
     };
+    if (env::envFlag("DASHSCOPE_DISABLE_THINKING", true))
+        request["enable_thinking"] = false;
     const auto url = base + "/chat/completions";
     const auto body = request.dump();
     const auto timeoutMs = totalTimeoutMs();
@@ -534,34 +694,47 @@ nlohmann::json inferWithLlm(const TranscriptCall& call) {
     const auto noProxy = env::envOrDef("DASHSCOPE_NOPROXY", "127.0.0.1,localhost");
     const int maxRetries = env::boundedInt("DASHSCOPE_MAX_RETRIES", 2, 0, 5);
 
-    std::string raw;
-    long lastHttpStatus = 0;
-    int lastAttempt = 0;
-    const auto inferenceStart = LogClock::now();
     auto backoff = std::chrono::milliseconds(300);
     for (int retries = 0;; ++retries) {
         const auto start = LogClock::now();
         long httpStatus = 0;
-        lastAttempt = retries + 1;
         auto fields = [&] {
             return nlohmann::json{
-                {"model", request.at("model")},
+                {"model", model},
                 {"http_status", httpStatus},
                 {"attempt", retries + 1},
                 {"latency_ms", elapsedMs(start)},
             };
         };
         try {
-            raw = httpPost(url, body, secret, timeoutMs, connectTimeout, noProxy, httpStatus);
-            lastHttpStatus = httpStatus;
-            LOG_INFO_KV("dashscope", "LLM request completed", fields());
-            break;
-        } catch (const RetryableLlmRequest&) {
+            const std::string raw = httpPost(url, body, secret, timeoutMs, connectTimeout, noProxy, httpStatus);
+            auto response = nlohmann::json::parse(raw);
+            nlohmann::json usageFields = fields();
+            if (response.contains("usage") && response["usage"].is_object()) {
+                const auto& u = response["usage"];
+                if (u.contains("prompt_tokens")) usageFields["prompt_tokens"] = u["prompt_tokens"];
+                if (u.contains("completion_tokens")) usageFields["completion_tokens"] = u["completion_tokens"];
+                if (u.contains("total_tokens")) usageFields["total_tokens"] = u["total_tokens"];
+            }
+            LOG_INFO_KV("dashscope", "LLM request completed", usageFields);
+            auto content = response.at("choices").at(0).at("message").at("content").get<std::string>();
+            nlohmann::json parsed;
+            try {
+                parsed = nlohmann::json::parse(stripCodeFence(content));
+            } catch (const std::exception& e) {
+                throw RetryableLlmRequest(std::string("malformed LLM JSON: ") + e.what());
+            }
+            auto normalized = normalizeLlmOutput(parsed);
+            auto error = validateLlmOutputSchema(normalized);
+            if (!error.empty())
+                throw RetryableLlmRequest("invalid LLM label: " + error);
+            return normalized;
+        } catch (const RetryableLlmRequest& e) {
             if (retries == maxRetries) {
-                LOG_ERROR_KV("dashscope", "LLM request failed: retries exhausted", fields());
+                LOG_ERROR_KV("dashscope", std::string("LLM request failed: retries exhausted: ") + e.what(), fields());
                 throw;
             }
-            LOG_WARN_KV("dashscope", "LLM request retry", fields());
+            LOG_WARN_KV("dashscope", std::string("LLM request retry: ") + e.what(), fields());
             thread_local std::mt19937 rng(std::random_device{}());
             std::uniform_real_distribution<double> jitter(0.75, 1.25);
             std::this_thread::sleep_for(std::chrono::milliseconds(
@@ -572,22 +745,55 @@ nlohmann::json inferWithLlm(const TranscriptCall& call) {
             throw;
         }
     }
-    try {
-        auto response = nlohmann::json::parse(raw);
-        auto content = response.at("choices").at(0).at("message").at("content").get<std::string>();
-        auto label = nlohmann::json::parse(stripCodeFence(content));
-        auto error = validateLlmOutputSchema(label);
-        if (!error.empty()) throw std::runtime_error("invalid LLM label: " + error);
-        return label;
-    } catch (const std::exception&) {
-        LOG_ERROR_KV("dashscope", "LLM response validation failed", {
-            {"model", request.at("model")},
-            {"http_status", lastHttpStatus},
-            {"attempt", lastAttempt},
-            {"latency_ms", elapsedMs(inferenceStart)},
-        });
-        throw;
+}
+
+nlohmann::json inferWithLlm(const TranscriptCall& call) {
+    auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
+    if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
+    auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
+    if (base.ends_with('/')) base.pop_back();
+    const auto primaryModel = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
+    const auto escalateModel = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
+    const bool useCache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
+
+    std::string cacheKey;
+    if (useCache) {
+        std::string normBody = compactTranscriptBody(call);
+        std::string lower;
+        lower.reserve(normBody.size());
+        for (unsigned char c : normBody) lower += static_cast<char>(std::tolower(c));
+        cacheKey = sha256Hex(primaryModel + "|" + escalateModel + "|" + lower);
+        nlohmann::json cached;
+        if (transcriptCache().get(cacheKey, cached)) {
+            LOG_INFO_KV("dashscope", "LLM transcript cache hit", {{"model", primaryModel}, {"tokens_saved", true}});
+            return cached;
+        }
     }
+
+    const auto messages = buildInferenceMessages(
+        call,
+        env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt"),
+        env::envOrDef("FEWSHOT_PATH", "resources/prompts/voice_labeling_fewshot.json"),
+        env::envOrDef("SCHEMA_PATH", "resources/schemas/voice_risk_label_schema.json"));
+
+    auto result = invokeModelOnce(primaryModel, messages, base, secret);
+
+    // Optional model-tiering escalation on low confidence
+    if (!escalateModel.empty() && escalateModel != primaryModel) {
+        const double threshold = envDouble("DASHSCOPE_ESCALATE_THRESHOLD", 0.70, 0.0, 1.0);
+        if (result.at("customer_type_confidence").get<double>() < threshold) {
+            LOG_INFO_KV("dashscope", "Escalating low-confidence call to stronger model", {
+                {"primary_model", primaryModel},
+                {"escalate_model", escalateModel},
+                {"confidence", result.at("customer_type_confidence")},
+            });
+            result = invokeModelOnce(escalateModel, messages, base, secret);
+        }
+    }
+
+    if (useCache && !cacheKey.empty())
+        transcriptCache().put(cacheKey, result);
+    return result;
 }
 
 } // namespace vr

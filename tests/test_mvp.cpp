@@ -69,22 +69,23 @@ void schemaAndMasking() {
     const auto examples = loadFewshot();
     check(examples.is_array() && examples.size() == 4, "four fewshot examples covering lending/gaming/both/unknown");
     for (size_t i = 0; i < examples.size(); ++i) {
-        const auto err = validateLlmOutputSchema(examples[i].at("expected_output"));
-        check(err.empty(), "fewshot example " + std::to_string(i) + " schema valid: " + err);
+        const auto expanded = normalizeLlmOutput(examples[i].at("expected_output"));
+        const auto err = validateLlmOutputSchema(expanded);
+        check(err.empty(), "fewshot example " + std::to_string(i) + " compact->full schema valid: " + err);
     }
 
     // Invalid customer_type rejected
-    auto bad = examples[0]["expected_output"];
+    auto bad = normalizeLlmOutput(examples[0]["expected_output"]);
     bad["customer_type"] = "vip_invalid";
     check(!validateLlmOutputSchema(bad).empty(), "invalid customer_type rejected");
 
     // Inconsistent is_lending_user vs lending_groups rejected
-    bad = examples[0]["expected_output"];
+    bad = normalizeLlmOutput(examples[0]["expected_output"]);
     bad["user_type"]["is_lending_user"] = false;
     check(!validateLlmOutputSchema(bad).empty(), "inconsistent is_lending_user rejected");
 
     // Inconsistent classification_status rejected
-    bad = examples[2]["expected_output"];
+    bad = normalizeLlmOutput(examples[2]["expected_output"]);
     bad["user_type"]["classification_status"] = "lending_only";
     check(!validateLlmOutputSchema(bad).empty(), "inconsistent classification_status rejected");
 
@@ -130,11 +131,14 @@ void pureLlmPipeline() {
     });
 
     LocalHttpListener listener(server);
+    clearLlmTranscriptCache();
     setenv("DASHSCOPE_API_KEY", "test-key", 1);
     setenv("DASHSCOPE_BASE_URL", listener.url().c_str(), 1);
     setenv("DASHSCOPE_MAX_RETRIES", "0", 1);
     setenv("DASHSCOPE_TIMEOUT_SECONDS", "5", 1);
+    setenv("LLM_TRANSCRIPT_CACHE", "1", 1);
     unsetenv("DASHSCOPE_NOPROXY");
+    unsetenv("DASHSCOPE_ESCALATE_MODEL");
 
     // 1. Empty and noise-only transcripts short-circuit to unavailable without calling LLM
     auto emptyRes = labelTranscript(sampleTranscript("empty-1", "[BLANK_AUDIO]"));
@@ -152,6 +156,10 @@ void pureLlmPipeline() {
               lendRes.at("user_type").at("is_gaming_user") == false && calls == 1,
           "lending call labeled by LLM");
 
+    // 2b. Identical transcript text hits in-process SHA-256 LRU cache (0 extra LLM calls)
+    auto cachedRes = labelTranscript(sampleTranscript("lend-dup", "Overdue bill due date today, pay via GCash"));
+    check(cachedRes == lendRes && calls == 1, "duplicate transcript hits LRU cache without extra LLM call");
+
     // 3. Gaming call goes directly to LLM
     auto gameRes = labelTranscript(sampleTranscript("game-1", "Welcome to online casino player account free spins"));
     check(!gameRes.contains("llm_used") && gameRes.at("customer_type") == "gaming" &&
@@ -168,14 +176,15 @@ void pureLlmPipeline() {
 }
 
 void modelRetries() {
-    const auto label = loadFewshot()[1]["expected_output"];
-    const Json completion = {{"choices", Json::array({{{"message", {{"content", label.dump()}}}}})}};
+    const auto rawLabel = loadFewshot()[1]["expected_output"];
+    const auto expectedLabel = normalizeLlmOutput(rawLabel);
+    const Json completion = {{"choices", Json::array({{{"message", {{"content", rawLabel.dump()}}}}})}};
 
     std::atomic<int> transientRequests{0}, badRequests{0}, timeoutRequests{0}, unavailableRequests{0};
     httplib::Server server;
     server.Post("/transient/chat/completions", [&](const auto &req, auto &res) {
         const auto index = transientRequests++;
-        if (Json::parse(req.body).at("max_tokens") != 2048) {
+        if (Json::parse(req.body).at("max_tokens") != 512) {
             res.status = 400;
         } else if (index < 2) {
             res.status = index == 0 ? 503 : 429;
@@ -198,15 +207,17 @@ void modelRetries() {
     });
 
     LocalHttpListener listener(server);
+    clearLlmTranscriptCache();
     const TranscriptCall call;
     setenv("DASHSCOPE_API_KEY", "test-only", 1);
+    setenv("LLM_TRANSCRIPT_CACHE", "0", 1);
     unsetenv("DASHSCOPE_NOPROXY");
     setenv("DASHSCOPE_MAX_TOKENS", "4096oops", 1);
     setenv("DASHSCOPE_TIMEOUT_SECONDS", "NaN", 1);
     setenv("DASHSCOPE_CONNECT_TIMEOUT_SEC", "many", 1);
     setenv("DASHSCOPE_MAX_RETRIES", "invalid", 1);
     setenv("DASHSCOPE_BASE_URL", (listener.url() + "/transient").c_str(), 1);
-    check(inferWithLlm(call) == label && transientRequests == 3, "503 and 429 retried with fallback settings");
+    check(inferWithLlm(call) == expectedLabel && transientRequests == 3, "503 and 429 retried with fallback settings");
 
     const auto failsWith = [&](const std::string &route, std::string_view status) {
         setenv("DASHSCOPE_BASE_URL", (listener.url() + route).c_str(), 1);
@@ -224,7 +235,7 @@ void modelRetries() {
 
     setenv("DASHSCOPE_BASE_URL", (listener.url() + "/timeout").c_str(), 1);
     setenv("DASHSCOPE_TIMEOUT_SECONDS", "0.1", 1);
-    check(inferWithLlm(call) == label && timeoutRequests == 2, "timeout retried with fractional timeout");
+    check(inferWithLlm(call) == expectedLabel && timeoutRequests == 2, "timeout retried with fractional timeout");
 }
 
 void httpHardening() {

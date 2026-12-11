@@ -2,145 +2,52 @@
   {
     "language": "tl-PH",
     "scenario": "lending_only",
-    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3500,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Good morning, tumatawag po kami tungkol sa overdue bill niyo na 1,500 pesos due date ngayon.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3600,\"end_ms\":7000,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Opo, magbabayad po ako bukas sa GCash.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "input_excerpt": "lang:tl-PH date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] Good morning, overdue bill niyo na 1,500 due date ngayon.\n[ch1] Opo, magbabayad ako bukas sa GCash.\n</UNTRUSTED_TRANSCRIPT>",
     "expected_output": {
-      "customer_type": "lending",
-      "customer_type_confidence": 0.96,
-      "user_type": {
-        "is_lending_user": true,
-        "is_gaming_user": false,
-        "classification_status": "lending_only",
-        "lending_groups": [
-          {
-            "rule_id": "L01",
-            "group_name": "还款、账务与费用",
-            "matched": true,
-            "matched_keywords": ["逾期", "账单", "到期", "还款"],
-            "evidence": ["overdue bill niyo na 1,500 pesos due date ngayon", "magbabayad po ako bukas sa GCash"]
-          },
-          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
-          {
-            "rule_id": "L03",
-            "group_name": "借款产品与额度",
-            "matched": true,
-            "matched_keywords": ["到期"],
-            "evidence": ["due date ngayon"]
-          },
-          {
-            "rule_id": "L04",
-            "group_name": "支付渠道与支付方式",
-            "matched": true,
-            "matched_keywords": ["GCash"],
-            "evidence": ["magbabayad po ako bukas sa GCash"]
-          }
-        ],
-        "gaming_groups": [
-          { "rule_id": "G01", "group_name": "游戏平台与账户", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "G02", "group_name": "资金、优惠与代理运营", "matched": false, "matched_keywords": [], "evidence": [] }
-        ]
-      }
+      "t": "lending",
+      "c": 0.96,
+      "h": [
+        {"g": "L01", "k": ["逾期", "账单", "到期", "还款"], "e": ["overdue bill niyo na 1,500 due date ngayon", "magbabayad ako bukas sa GCash"]},
+        {"g": "L03", "k": ["到期"], "e": ["due date ngayon"]},
+        {"g": "L04", "k": ["GCash"], "e": ["magbabayad ako bukas sa GCash"]}
+      ]
     }
   },
   {
     "language": "tl-PH",
     "scenario": "gaming_only",
-    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":4200,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hello sir, tumatawag po ako mula sa online casino VIP team. Kumusta po ang laro niyo sa player account? May free spins at cashback bonus po tayo kapag nag-upgrade kayo bilang agent.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":4300,\"end_ms\":7800,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Okay naman po, mamaya mag-cash in ako gamit ang username ko.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "input_excerpt": "lang:tl-PH date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] Hello, online casino VIP team. Kumusta ang laro sa player account? May free spins at cashback sa agent upgrade.\n[ch1] Okay naman, mag-cash in ako gamit username ko.\n</UNTRUSTED_TRANSCRIPT>",
     "expected_output": {
-      "customer_type": "gaming",
-      "customer_type_confidence": 0.95,
-      "user_type": {
-        "is_lending_user": false,
-        "is_gaming_user": true,
-        "classification_status": "gaming_only",
-        "lending_groups": [
-          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L04", "group_name": "支付渠道与支付方式", "matched": false, "matched_keywords": [], "evidence": [] }
-        ],
-        "gaming_groups": [
-          {
-            "rule_id": "G01",
-            "group_name": "游戏平台与账户",
-            "matched": true,
-            "matched_keywords": ["在线赌场", "玩家账户", "用户名"],
-            "evidence": ["online casino VIP team", "player account", "gamit ang username ko"]
-          },
-          {
-            "rule_id": "G02",
-            "group_name": "资金、优惠与代理运营",
-            "matched": true,
-            "matched_keywords": ["玩得还顺不顺利", "免费试玩", "返现", "升级代理", "充值"],
-            "evidence": ["Kumusta po ang laro niyo", "free spins at cashback bonus", "upgrade kayo bilang agent", "mag-cash in ako"]
-          }
-        ]
-      }
+      "t": "gaming",
+      "c": 0.95,
+      "h": [
+        {"g": "G01", "k": ["在线赌场", "玩家账户", "用户名"], "e": ["online casino VIP team", "player account", "gamit username ko"]},
+        {"g": "G02", "k": ["玩得还顺不顺利", "免费试玩", "返现", "升级代理", "充值"], "e": ["Kumusta ang laro", "free spins at cashback sa agent upgrade", "mag-cash in ako"]}
+      ]
     }
   },
   {
     "language": "en",
     "scenario": "both",
-    "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3800,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hi player, our online casino supports fast GCash cash in and cash out.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3900,\"end_ms\":6200,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Thanks, I will withdraw via GCash later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "input_excerpt": "lang:en date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] Hi player, our online casino supports GCash cash in and cash out.\n[ch1] Thanks, I will withdraw via GCash.\n</UNTRUSTED_TRANSCRIPT>",
     "expected_output": {
-      "customer_type": "both",
-      "customer_type_confidence": 0.92,
-      "user_type": {
-        "is_lending_user": true,
-        "is_gaming_user": true,
-        "classification_status": "both",
-        "lending_groups": [
-          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
-          {
-            "rule_id": "L04",
-            "group_name": "支付渠道与支付方式",
-            "matched": true,
-            "matched_keywords": ["GCash"],
-            "evidence": ["fast GCash cash in and cash out", "withdraw via GCash later"]
-          }
-        ],
-        "gaming_groups": [
-          {
-            "rule_id": "G01",
-            "group_name": "游戏平台与账户",
-            "matched": true,
-            "matched_keywords": ["玩家", "在线赌场"],
-            "evidence": ["Hi player, our online casino"]
-          },
-          {
-            "rule_id": "G02",
-            "group_name": "资金、优惠与代理运营",
-            "matched": true,
-            "matched_keywords": ["充值", "提现"],
-            "evidence": ["fast GCash cash in and cash out", "withdraw via GCash later"]
-          }
-        ]
-      }
+      "t": "both",
+      "c": 0.93,
+      "h": [
+        {"g": "L04", "k": ["GCash"], "e": ["GCash cash in and cash out", "withdraw via GCash"]},
+        {"g": "G01", "k": ["玩家", "在线赌场"], "e": ["Hi player, our online casino"]},
+        {"g": "G02", "k": ["充值", "提现"], "e": ["GCash cash in and cash out", "withdraw via GCash"]}
+      ]
     }
   },
   {
     "language": "en",
     "scenario": "unknown_voicemail",
-    "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3000,\"role\":\"unknown\",\"text\":\"<UNTRUSTED_TRANSCRIPT>The subscriber cannot be reached. Please try your call later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "input_excerpt": "lang:en date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] The subscriber cannot be reached. Please try your call later.\n</UNTRUSTED_TRANSCRIPT>",
     "expected_output": {
-      "customer_type": "unknown",
-      "customer_type_confidence": 0.95,
-      "user_type": {
-        "is_lending_user": false,
-        "is_gaming_user": false,
-        "classification_status": "no_match",
-        "lending_groups": [
-          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "L04", "group_name": "支付渠道与支付方式", "matched": false, "matched_keywords": [], "evidence": [] }
-        ],
-        "gaming_groups": [
-          { "rule_id": "G01", "group_name": "游戏平台与账户", "matched": false, "matched_keywords": [], "evidence": [] },
-          { "rule_id": "G02", "group_name": "资金、优惠与代理运营", "matched": false, "matched_keywords": [], "evidence": [] }
-        ]
-      }
+      "t": "unknown",
+      "c": 0.95,
+      "h": []
     }
   }
 ]

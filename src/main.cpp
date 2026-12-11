@@ -3,10 +3,12 @@
 #include "pipeline.h"
 #include "bounded_stage.h"
 #include "env_utils.h"
+#include "phone_normalizer.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -171,6 +173,47 @@ int main(int argc, char **argv) {
         } else if (mode == "relabel" && (argc == 3 || argc == 4)) {
             Store db;
             std::cout << relabel(db, argv[2], argc == 4 ? argv[3] : "").dump(2) << '\n';
+        } else if (mode == "relabel-batch" && argc == 3) {
+            std::ifstream in(argv[2]);
+            if (!in) throw std::runtime_error("cannot open call_id list: " + std::string(argv[2]));
+            std::vector<std::string> ids;
+            for (std::string line; std::getline(in, line);) {
+                line = trim(line);
+                if (!line.empty() && line.front() != '#') ids.push_back(std::move(line));
+            }
+            const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
+            std::atomic<size_t> cursor{0}, okCount{0}, failCount{0};
+            std::mutex outMutex;
+            std::vector<std::jthread> pool;
+            pool.reserve(static_cast<size_t>(workers));
+            for (int w = 0; w < workers; ++w) {
+                pool.emplace_back([&] {
+                    std::optional<Store> db;
+                    while (true) {
+                        const size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
+                        if (idx >= ids.size()) break;
+                        const auto& callId = ids[idx];
+                        try {
+                            if (!db) db.emplace();
+                            auto res = relabel(*db, callId);
+                            ++okCount;
+                            std::lock_guard lock(outMutex);
+                            std::cout << res.dump() << '\n';
+                        } catch (const SqlError& e) {
+                            db.reset();
+                            ++failCount;
+                            LOG_ERROR("worker", callId + ": " + e.what());
+                        } catch (const std::exception& e) {
+                            ++failCount;
+                            LOG_ERROR("worker", callId + ": " + e.what());
+                        }
+                    }
+                });
+            }
+            pool.clear();
+            LOG_INFO_KV("worker", "relabel-batch completed",
+                        {{"total", ids.size()}, {"succeeded", okCount.load()}, {"failed", failCount.load()}});
+            return failCount.load() > 0 ? 1 : 0;
         } else if (mode == "offline-once" && argc == 2) {
             Store db;
             processOneTask(db);
@@ -230,7 +273,7 @@ int main(int argc, char **argv) {
         } else {
             std::cerr << "voice_risk_mvp init-db | run <audio> [call_id [caller_number [callee_number]]]"
                          " | batch <directory> | relabel <call_id> [transcript_id]"
-                         " | offline-once | offline-worker | http\n";
+                         " | relabel-batch <call_id_file> | offline-once | offline-worker | http\n";
             return 2;
         }
     } catch (const std::exception &e) {

@@ -8,6 +8,8 @@ std::string maskTranscriptIdentifiers(const std::string& text);
 bool isUsableTranscriptText(const std::string& raw);
 nlohmann::json unavailableLabels(const std::string& reason = "empty_transcript");
 std::string validateLlmOutputSchema(const nlohmann::json& j);
+nlohmann::json normalizeLlmOutput(const nlohmann::json& raw);
+void clearLlmTranscriptCache();
 
 nlohmann::json buildInferenceMessages(
     const TranscriptCall& call,

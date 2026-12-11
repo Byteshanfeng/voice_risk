@@ -107,6 +107,7 @@ docker compose logs --tail=50 worker
 | `run <audio> [call_id [caller_number [callee_number]]]` | 处理一个文件。默认通话 ID 为去掉最后一层扩展名的文件名。 |
 | `batch <directory>` | 扫描该目录中的五种录音格式，每通成功录音输出一行结果 JSON。 |
 | `relabel <call_id> [transcript_id]` | 从 MySQL 分段转写重标。省略指纹时使用最新转写。每次重标新增标签版本。 |
+| `relabel-batch <call_id_file>` | 按文件中的 `call_id` 列表以 `LABEL_WORKERS` 并发批量重标（复用进程内转写缓存与 HTTP 长连接）。 |
 | `http` | 启动 HTTP 接口，监听地址和端口由 `HTTP_HOST` 和 `HTTP_PORT` 设置。 |
 | `offline-once` / `offline-worker` | 领取一条任务或持续处理。任务租期为 5 分钟，处理中每分钟续租。失败后间隔 5 秒重试，最多尝试三次。 |
 
@@ -114,7 +115,14 @@ docker compose logs --tail=50 worker
 
 多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
 
-统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 2048 tokens、可重试错误自动重试 2 次；若最终调用失败或返回 JSON 不符合 Schema，任务将报错进入重试队列，不会静默写入伪造标签。
+统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 512 tokens、可重试错误及偶发 JSON 格式异常自动重试 2 次；若最终失败则报错进入队列重试，不静默写假标签。
+
+### 省 Token 优化机制（已内置，按环境变量可调）
+1. **紧凑输出协议 + 服务端还原**：模型仅输出命中组 `{"t","c","h":[...]}`（未命中仅约 15 tokens），由 C++ 确定性展开为完整 6 组 JSON 落库。
+2. **极简 Prompt + 行式对话合并 + 长文本截断**：固定系统提示词（利于服务端 Prompt Caching）、默认 `DASHSCOPE_FEWSHOT_COUNT=0`、合并同声道碎片、超长转写按 `DASHSCOPE_MAX_TRANSCRIPT_CHARS=6000` 头尾截断。
+3. **关闭思考链（`DASHSCOPE_DISABLE_THINKING=1`）**：对支持 `enable_thinking` 的推理模型关闭隐藏思考，大幅降低 `completion_tokens` 与延迟。
+4. **转写内容 SHA-256 缓存（`LLM_TRANSCRIPT_CACHE=1`）**：空/纯静音转写直接判 `unavailable`（0 Token），重复语音信箱/播报命中进程内 LRU 缓存（0 Token）。
+5. **模型分层升级（`DASHSCOPE_ESCALATE_MODEL` / `DASHSCOPE_ESCALATE_THRESHOLD=0.70`）**：默认用轻量快模型处理 95%+ 明确通话，仅低置信度边界通话自动升级强模型复核。
 
 ```sh
 ./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"
