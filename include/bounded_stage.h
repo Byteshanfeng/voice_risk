@@ -1,0 +1,108 @@
+#pragma once
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <exception>
+#include <stdexcept>
+#include <thread>
+#include <type_traits>
+#include <vector>
+
+namespace vr {
+// A single producer and a bounded set of consumers. Once accepted, every item
+// is handled even after close(); close prevents new work and wakes all waiters.
+// The handler owns item-level error handling. No worker exception escapes the
+// thread; the error callback must finish recording/reporting the failure.
+template <class T> class BoundedStage {
+    static_assert(std::is_nothrow_move_constructible_v<T>, "queued items must transfer ownership without throwing");
+  public:
+    using Handler = std::function<void(T&)>;
+    using OnError = std::function<void(T&, std::exception_ptr)>;
+    BoundedStage(size_t workers, size_t capacity, Handler handler, OnError error)
+        : capacity_(capacity), handler_(std::move(handler)), error_(std::move(error)) {
+        if (!workers || !capacity) throw std::invalid_argument("stage must have workers and capacity");
+        try {
+            for (size_t i = 0; i < workers; ++i) threads_.emplace_back([this] { consume(); });
+        } catch (...) {
+            close();
+            join();
+            throw;
+        }
+    }
+    ~BoundedStage() { close(); join(); }
+    BoundedStage(const BoundedStage&) = delete;
+    BoundedStage& operator=(const BoundedStage&) = delete;
+
+    // Wait before claiming/preparing another item, bounding leases as well as
+    // queued transcripts. Signals only set a flag; poll it without signal-unsafe
+    // condition-variable operations in the handler.
+    template <class Stop> bool waitForSpace(Stop stop) {
+        std::unique_lock lock(mutex_);
+        while (!closed_ && queue_.size() >= capacity_ && !stop())
+            writable_.wait_for(lock, std::chrono::milliseconds(50));
+        return !closed_ && !stop();
+    }
+    bool push(T item) {
+        std::unique_lock lock(mutex_);
+        writable_.wait(lock, [&] { return closed_ || queue_.size() < capacity_; });
+        if (closed_) return false;
+        queue_.push_back(std::move(item));
+        readable_.notify_one();
+        return true;
+    }
+    void close() noexcept {
+        std::lock_guard lock(mutex_);
+        closed_ = true;
+        readable_.notify_all();
+        writable_.notify_all();
+    }
+    void join() noexcept {
+        for (auto& thread : threads_) if (thread.joinable()) thread.join();
+    }
+    // Available after join(), including errors in the error reporter itself.
+    std::exception_ptr error() const {
+        std::lock_guard lock(mutex_);
+        return firstError_;
+    }
+
+  private:
+    void consume() noexcept {
+        while (true) {
+            std::optional<T> item;
+            {
+                std::unique_lock lock(mutex_);
+                readable_.wait(lock, [&] { return closed_ || !queue_.empty(); });
+                if (queue_.empty()) return;
+                item.emplace(std::move(queue_.front()));
+                queue_.pop_front();
+                writable_.notify_one();
+            }
+            try { handler_(*item); }
+            catch (...) {
+                auto error = std::current_exception();
+                {
+                    std::lock_guard lock(mutex_);
+                    if (!firstError_) firstError_ = error;
+                }
+                try { error_(*item, error); }
+                catch (...) {
+                    std::lock_guard lock(mutex_);
+                    if (!firstError_) firstError_ = std::current_exception();
+                }
+            }
+        }
+    }
+    size_t capacity_;
+    Handler handler_;
+    OnError error_;
+    mutable std::mutex mutex_;
+    std::condition_variable readable_, writable_;
+    std::deque<T> queue_;
+    bool closed_ = false;
+    std::exception_ptr firstError_;
+    std::vector<std::thread> threads_;
+};
+} // namespace vr

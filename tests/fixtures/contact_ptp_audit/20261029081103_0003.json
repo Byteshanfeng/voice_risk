@@ -1,0 +1,263 @@
+{
+  "call_id": "e2e-queue-20261125-102614-20261029081103_0003",
+  "call_time": 1793232663,
+  "detected_language": "tl-en",
+  "segments": [
+    {
+      "raw_text": " Good morning, this is Alex from Maya Bank.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 570,
+      "end_ms": 3540,
+      "asr_confidence": 0.8766987919807434
+    },
+    {
+      "raw_text": " Pwede ko po bang makausit?",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 3540,
+      "end_ms": 4890,
+      "asr_confidence": 0.7910690307617188
+    },
+    {
+      "raw_text": " Si Alex Alex.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 5005,
+      "end_ms": 7015,
+      "asr_confidence": 0.6949387192726135
+    },
+    {
+      "raw_text": " Good night.",
+      "speaker_id": "channel-1",
+      "speaker_role": "customer",
+      "start_ms": 8240,
+      "end_ms": 9040,
+      "asr_confidence": 0.7911394238471985
+    },
+    {
+      "raw_text": " Hello, may few reminders lang po si Maya Bank regarding sa ating...",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 10850,
+      "end_ms": 14700,
+      "asr_confidence": 0.7766306400299072
+    },
+    {
+      "raw_text": " Please be advised.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 14715,
+      "end_ms": 15715,
+      "asr_confidence": 0.45969608426094055
+    },
+    {
+      "raw_text": " That is all for today.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 15715,
+      "end_ms": 16715,
+      "asr_confidence": 0.4159301817417145
+    },
+    {
+      "raw_text": " Please like and subscribe.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 17725,
+      "end_ms": 18725,
+      "asr_confidence": 0.4442418813705444
+    },
+    {
+      "raw_text": " Please share with your friends.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 18725,
+      "end_ms": 18875,
+      "asr_confidence": 0.45704272389411926
+    },
+    {
+      "raw_text": " Call is recorded for training and compliance purposes.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 18990,
+      "end_ms": 22230,
+      "asr_confidence": 0.9084919691085817
+    },
+    {
+      "raw_text": " For your account security, can you confirm that the last four digits",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 22720,
+      "end_ms": 26650,
+      "asr_confidence": 0.8555130958557129
+    },
+    {
+      "raw_text": " Of your mobile number is...",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 26665,
+      "end_ms": 28165,
+      "asr_confidence": 0.6837311387062073
+    },
+    {
+      "raw_text": "1234.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 28670,
+      "end_ms": 29780,
+      "asr_confidence": 0.9994840025901794
+    },
+    {
+      "raw_text": " Yes.",
+      "speaker_id": "channel-1",
+      "speaker_role": "customer",
+      "start_ms": 30650,
+      "end_ms": 31150,
+      "asr_confidence": 0.7431564331054688
+    },
+    {
+      "raw_text": " Sir, gawin walang NCR.",
+      "speaker_id": "channel-1",
+      "speaker_role": "customer",
+      "start_ms": 32010,
+      "end_ms": 33740,
+      "asr_confidence": 0.6954101920127869
+    },
+    {
+      "raw_text": " Thank you po for confirming this",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 32810,
+      "end_ms": 34810,
+      "asr_confidence": 0.900364339351654
+    },
+    {
+      "raw_text": " I'm calling to remind you of your due date sa Maya Easy Credit, bye!",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 36190,
+      "end_ms": 39960,
+      "asr_confidence": 0.7985305786132812
+    },
+    {
+      "raw_text": ", November 4th, amounting to $16,000.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 40015,
+      "end_ms": 43495,
+      "asr_confidence": 0.6409094929695129
+    },
+    {
+      "raw_text": " P207 pesos. Confirm ko lang po if you'll be able to settle the",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 43490,
+      "end_ms": 47780,
+      "asr_confidence": 0.8388551473617554
+    },
+    {
+      "raw_text": " Maganda, maganda, maganda, maganda.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 47755,
+      "end_ms": 49755,
+      "asr_confidence": 0.7235339879989624
+    },
+    {
+      "raw_text": ", sige po. Thank you and we'll take note of your confirmation. Gusto ko lang",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 53210,
+      "end_ms": 57560,
+      "asr_confidence": 0.8191972374916077
+    },
+    {
+      "raw_text": " Ekin po ipaalam si inyo na posibil pong tumaaas ng up to 30,000.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 57545,
+      "end_ms": 61675,
+      "asr_confidence": 0.7039414048194885
+    },
+    {
+      "raw_text": " Pesos ang credit limit nyo.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 61670,
+      "end_ms": 63670,
+      "asr_confidence": 0.7104145884513855
+    },
+    {
+      "raw_text": " Ipagpatuloy nyo lang po,",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 63670,
+      "end_ms": 65510,
+      "asr_confidence": 0.8683186769485474
+    },
+    {
+      "raw_text": " Magbabayad on time para maging qualified kayo for an increase in the future.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 65505,
+      "end_ms": 69965,
+      "asr_confidence": 0.8484365940093994
+    },
+    {
+      "raw_text": " And to continue enjoying Maya Easy Credit.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 70050,
+      "end_ms": 72850,
+      "asr_confidence": 0.8266618251800537
+    },
+    {
+      "raw_text": " Salamat po alat sa po.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 72850,
+      "end_ms": 73850,
+      "asr_confidence": 0.6959921717643738
+    },
+    {
+      "raw_text": " Pag-confirm ng payment nyo on or before November 4th.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 73885,
+      "end_ms": 77805,
+      "asr_confidence": 0.8133400082588196
+    },
+    {
+      "raw_text": " Before we end the call, paalala ko lang din to never share your OTP.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 77940,
+      "end_ms": 82150,
+      "asr_confidence": 0.9251312017440796
+    },
+    {
+      "raw_text": " At huwag po tayong mag-open ng links sent via text message.",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 82195,
+      "end_ms": 85195,
+      "asr_confidence": 0.7542198300361633
+    },
+    {
+      "raw_text": " Para maka-iwas sa scammers,",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 86400,
+      "end_ms": 88100,
+      "asr_confidence": 0.7901338338851929
+    },
+    {
+      "raw_text": " Thank you for answering my call. Have a great day!",
+      "speaker_id": "channel-0",
+      "speaker_role": "agent",
+      "start_ms": 88490,
+      "end_ms": 91060,
+      "asr_confidence": 0.8897823095321655
+    }
+  ]
+}

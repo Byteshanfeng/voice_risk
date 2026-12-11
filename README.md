@@ -1,0 +1,158 @@
+# 菲律宾离线通话打标 MVP
+
+从项目根目录运行命令。程序使用 C++20、CMake、pkg-config、MySQL 8、libmysqlclient、libcurl、OpenSSL、ffmpeg 和 ffprobe。Whisper 源码、cpp-httplib 和 nlohmann/json 已随项目提供。默认模型文件为 `third_party/whisper.cpp/ggml-medium.bin`，也可通过 `WHISPER_MODEL_PATH` 指定本地 Whisper Medium 权重。
+
+## 构建和运行
+
+```sh
+cmake -S . -B build
+cmake --build build -j
+./build/voice_risk_mvp init-db
+ctest --test-dir build --output-on-failure
+./build/voice_risk_mvp batch samples/
+```
+
+程序读取项目根目录的 `.env`，已导出的环境变量优先。MySQL 默认连接 `127.0.0.1:3307` 的 `voice_risk_mvp`，用户名为 `voice_risk`。密码由 `MYSQL_PASSWORD` 提供。
+
+`offline-worker` 和 `batch` 使用 `LABEL_WORKERS` 个标签线程（默认 4，范围 1–32）；设为 1 时保持同步处理。ASR 串行运行，标签队列容量为线程数的两倍，最多同时持有 `3 * LABEL_WORKERS + 1` 条任务（队列、消费者和正在准备的录音）。每个标签线程独立持有数据库连接和 CURL 句柄。收到 SIGINT/SIGTERM 后停止领取新任务，完成已领取/已准备的任务并退出；任务在排队和打标签期间持续续租。批处理仍按文件名顺序输出 JSON。
+
+三项评分的权重、情绪映射、合规风险校准和 LLM 融合权重由 `configs/scoring_weights.json` 提供，可用 `SCORING_WEIGHTS_PATH` 指定其他文件。配置首次打分时加载；修改文件后重启进程，或在代码中调用 `loadScoringWeights(path, true)` 原子重载。相对路径依次从工作目录、可执行文件目录、可执行文件上级目录和编译时仓库目录查找；BSP 红线规则也共用此路径解析。文件缺失或格式无效时使用内置默认权重，格式无效会输出警告；缺省的配置项保留默认值。
+
+评分使用客户参与比例、承诺和付款要素、证据密度、拒绝/困难/犹豫及情绪等信号的加权和，通过 `x / (1 + x)` 平滑保留差异。确认 PTP 的置信度和意愿分分别映射到配置的 `confirmed_min` 以上区间（默认 `0.72`、`0.75`），不直接赋固定高分。未核实联系按 `unverified_contact_scale` 衰减；无本人交互的无人/第三方联系两项分数为零。风险中的借款人意愿缺口仅对有效联系生效，合规和敌意信号仍可提高无效联系风险。内部特征不写入数据库，输出仍为原有 15 项核心标签。
+
+## 结构化日志与可观测性
+
+日志只写入 stderr 和可选日志文件，CLI stdout 的 JSON、15 项核心标签、数据库结构和 HTTP JSON 响应保持原样。通过 `.env` 或进程环境变量配置：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `LOG_LEVEL` | `INFO` | `DEBUG`、`INFO`、`WARN`、`ERROR`，忽略大小写；无效值采用 INFO |
+| `LOG_FORMAT` | `text` | `text` 或 `json`；json 每行一个 JSON 对象，可接入 ELK/Loki/SLS |
+| `LOG_FILE` | 空 | 空值仅输出 stderr；设置后同时写入指定文件，父目录必须存在且可写 |
+| `LOG_MAX_BYTES` | `52428800` | 单文件 50 MiB；下一行会超限时先轮转，单条超大日志保持完整，在下一次写入时轮转 |
+| `LOG_BACKUP_COUNT` | `5` | 保留 `.1`（最新）至 `.N`，范围 0–1000；0 表示轮转时丢弃旧文件 |
+| `LOG_STDERR` | `1` | 仅在设置 LOG_FILE 时，0 关闭 stderr；文件打开、写入或轮转失败时仍回退到 stderr |
+
+数值配置无效时使用默认值，`LOG_MAX_BYTES` 必须为正整数；`LOG_FORMAT` 无效时使用 text。配置在首次日志时读取，主程序在加载 `.env` 后调用 `configureLoggerFromEnv()`；嵌入调用者可显式调用此函数重载。不要在日志线程运行期间修改进程环境变量。文件轮转由进程内互斥锁保护；多个进程应各用独立的 LOG_FILE，或通过 stderr 交给日志采集器。
+
+```sh
+LOG_FORMAT=json LOG_LEVEL=INFO ./build/voice_risk_mvp offline-worker >results.jsonl 2>events.jsonl
+# 同时输出到 stderr 和轮转文件：
+LOG_FILE=/var/log/voice-risk/worker.log LOG_MAX_BYTES=52428800 LOG_BACKUP_COUNT=5 ./build/voice_risk_mvp offline-worker
+```
+
+日志包含 UTC 毫秒时间、级别、线程 ID、组件，以及当前线程的 `call_id`、`task_id`、`request_id`。`ScopedLogContext` 可嵌套并自动恢复上下文；跨线程交接后显式创建新 scope，任务心跳线程也设置自己的 scope。流水线记录下载、ASR（含段数与缓存命中）、规则、LLM、数据库保存与总耗时；完成日志的 `total_ms` 包含标签队列等待时间。LLM 回退和续租失败产生 WARN；worker 启停及优雅排空产生生命周期日志。
+
+HTTP 响应增加 `X-Request-Id`：长度 1–128、仅含字母、数字、点、下划线或短横线的传入 ID 原样回传，其余情况生成新 ID。访问日志记录 method、path、status、latency_ms 和 remote_addr；延迟统计至响应准备完成。访问日志不包含查询参数、请求/响应正文或认证头。存储日志仅记录去除 URL 用户信息、查询参数和片段后的 host/key，LLM 日志仅记录模型、状态码、尝试次数和耗时。不要在对象键或关联 ID 中放置凭据。
+
+日志边界会递归遮盖凭据字段、认证头文本和配置中已知的密钥值，包括 DASHSCOPE_API_KEY、S3_ACCESS_KEY、S3_SECRET_KEY、HTTP_API_KEY、MYSQL_PASSWORD 及 MinIO 兼容配置。文本与 JSON 均转义换行，避免消息破坏行边界；每条记录在同一互斥锁内写入并 flush。
+
+## Docker 部署
+
+Compose 提供 MySQL 8.4、HTTP API 和 CPU 转写 worker。首次启动会等数据库就绪，再运行 `init-db` 建表。任务、转写和标签保存在 MySQL 命名卷中，执行 `docker compose down` 后仍会保留。
+
+**在服务器上构建。** 将项目放到安装了 Docker Engine 和 Compose 的服务器，在项目根目录准备配置和录音目录。
+
+```sh
+test -f .env || install -m 600 .env.example .env
+mkdir -p recordings
+```
+
+- 首次启动前，在 `.env` 设置独立的 `MYSQL_PASSWORD`。Compose 自动将应用连接到 `mysql:3306`，数据库端口仅供容器访问。已有数据卷会沿用初始化时的账号和密码。
+- 将 Whisper Medium 权重放在 `WHISPER_MODEL_PATH` 指向的宿主机文件路径。模型和 `RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。镜像内已包含 VAD 模型、提示词、标签结构和规则文件。
+- 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音并使用规则打标，设置 `S3_ENABLED=0` 和 `ENABLE_LLM=0`。
+
+```sh
+docker compose up -d --build
+docker compose ps -a
+curl -fsS http://127.0.0.1:18090/health
+```
+
+健康接口返回 `{"status":"ok"}`，`init-db` 正常结束时退出码为 0。默认只在服务器的 `127.0.0.1:18090` 发布 API，宿主机监听地址和端口可通过 `HTTP_HOST`、`HTTP_PORT` 修改。
+
+**在本机打包后上传。** 例如从 Mac 打包到支持 AVX2、FMA、F16C 和 BMI2 的 x86-64 Linux 服务器，可在项目根目录导出镜像。ARM64 服务器将平台改为 `linux/arm64`。
+
+```sh
+docker buildx build --platform linux/amd64 -t voice-risk-mvp:local \
+  --output type=docker,dest=/tmp/voice-risk-mvp.tar .
+```
+
+将镜像包、`compose.yaml` 和 `.env.example` 复制到服务器同一目录，按上文准备 `.env`、权重和录音目录，再运行下列命令。MySQL 镜像会在首次启动时拉取。
+
+```sh
+docker load -i voice-risk-mvp.tar
+docker compose up -d --no-build
+```
+
+**提交本地录音。** 将文件放入 `RECORDINGS_DIR` 后，接口的 `audio_path` 使用 worker 内的路径。例如宿主机的 `recordings/call.wav` 对应 `/recordings/call.wav`。Compose 在 API 和 worker 中显式设置 `AUDIO_LOCAL_ROOT=/recordings`，并共享只读挂载。直接运行二进制时，必须在两端显式设置同一允许目录；默认拒绝排队任务读取本地文件，也拒绝符号链接逃逸。CLI `run` 和 `batch` 仍可直接读取本地文件。
+
+```sh
+curl -fsS http://127.0.0.1:18090/api/v1/recordings/ready \
+  -H "Authorization: Bearer $HTTP_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"call_id":"call-001","audio_path":"/recordings/call.wav"}'
+docker compose logs --tail=50 worker
+```
+
+也可以用 `docker compose run --rm worker batch /recordings` 批处理。导出标注数据时，执行 `docker compose exec api python3 scripts/mvp_annotation_tool.py export --output /tmp/review.csv`，再用 `docker compose cp api:/tmp/review.csv ./review.csv` 取回文件。
+
+## 命令行模式
+
+| 命令 | 用途 |
+|---|---|
+| `init-db` | 根据 `deploy/mysql/schema.sql` 初始化数据库。 |
+| `run <audio> [call_id [caller_number [callee_number]]]` | 处理一个文件。默认通话 ID 为去掉最后一层扩展名的文件名。 |
+| `batch <directory>` | 扫描该目录中的五种录音格式，每通成功录音输出一行结果 JSON。 |
+| `relabel <call_id> [transcript_id]` | 从 MySQL 分段转写重标。省略指纹时使用最新转写。每次重标新增标签版本。 |
+| `http` | 启动 HTTP 接口，监听地址和端口由 `HTTP_HOST` 和 `HTTP_PORT` 设置。 |
+| `offline-once` / `offline-worker` | 领取一条任务或持续处理。任务租期为 5 分钟，处理中每分钟续租。失败后间隔 5 秒重试，最多尝试三次。 |
+
+录音按实际文件头识别。版本 3 的分包 REC（文件头为 `FF FF 00 03`）在 worker 内按方向还原音轨，支持 PCMU、PCMA 和 G.729，保留两侧起始偏移和缺包间隔。未知的 RTP 编码会返回错误。以 `.rec` 命名的普通音频仍交由 FFmpeg 探测。
+
+多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
+
+启用大模型时配置 `ENABLE_LLM=1`、`DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。本地配置默认通过 Magpie 网关 `http://127.0.0.1:3425/v1` 使用 `workbuddy-ai/hy4flash-free`，需要网关正在运行且密钥允许该模型；超时为 180 秒，输出上限为 16,384 tokens。修改 `.env` 后需重新启动常驻进程，新启动的命令会读取新配置。有效借款人、第三方及至少两段实质性客户发言的身份不明通话均调用模型，调用失败时采用规则结果。融合权重由 `configs/scoring_weights.json` 按字段配置（默认模型 0.70）。`llm_used` 表示该版标签是否采用了模型结果。
+
+```sh
+./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"
+```
+
+## 使用 Kaggle 转写结果
+
+可用 `scripts/pack_kaggle_asr.py` 将选定录音和项目的 ASR 源码打包。输入清单为 JSON 数组，每项的 `path` 是文件在 `samples/` 下的相对路径。上传到私有 Kaggle Dataset 并挂到双 T4 Notebook 后，在 Notebook 运行包里的脚本。
+
+```sh
+python3 <挂载目录>/kaggle_asr.py <挂载目录> /kaggle/working
+```
+
+下载 `whisper-transcripts.zip`，解压到本地目录，启动处理这些录音的正式 worker 时设置 `ASR_ARTIFACT_DIR` 指向该目录。应在对应转写全部准备好后领取任务。worker 会将录音的 SHA-256 与文件名及转写元数据匹配，检查模型配置，保留原文、声道、时间戳和置信度，并按正常流程写入 `call_transcripts` 和 `call_labels`。外部转写在接口中标记为 `asr_source=external`。配置外部目录后，结果缺失或检查失败会进入任务重试流程，禁止回退到本地 Whisper。
+
+## HTTP 与对象存储
+
+| 接口 | 输入和结果 |
+|---|---|
+| `GET /health` | 返回服务状态。 |
+| `POST /api/v1/recordings/ready` | JSON 包含 `call_id` 及 `audio_path` 或 `audio_object_key`，可附主被叫号码和 `call_time_epoch`。新增任务返回 202，相同提交返回 200，同一标识的元数据冲突返回 409。 |
+| `GET /api/v1/calls` | 可按 `caller_number`、`callee_number`、`call_id` 筛选，用 `limit`、`offset` 分页。`calls` 数组每项含最新标签及对应的 `transcript_data`。 |
+| `GET /api/v1/calls/{call_id}/transcript` | 返回最新分段转写、指纹和主被叫号码。 |
+
+设置 `HTTP_API_KEY` 后，所有 `/api/v1/*` 请求必须带 `Authorization: Bearer <key>` 或 `X-API-Key: <key>`，缺失或错误返回 401；`/health` 保持公开。未设置密钥时保留开放访问行为。上方 curl 示例使用已导出到当前 shell 的 `HTTP_API_KEY`。
+
+查询参数中的加号应编码为 `%2B`。远程任务可使用桶内对象键、`s3://bucket/key` 或 `oss://bucket/key`，配置 `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET_AUDIO`、`S3_ACCESS_KEY` 和 `S3_SECRET_KEY`。URI 中的桶必须符合 S3 命名规则；默认只允许下载 `S3_BUCKET_AUDIO` 中的对象，跨桶需要显式设置 `S3_ALLOW_CROSS_BUCKET=1`。HTTP 路径拒绝控制字符、`#`、`?` 和目录穿越。
+
+`S3_ADDRESSING_STYLE=auto` 对 Alibaba Cloud OSS（`*.aliyuncs.com`）和已带桶名前缀的端点采用虚拟主机寻址，其他端点（例如 MinIO）采用路径寻址。也可显式指定 `virtual` 或 `path`。例如 OSS 可设置 `S3_ENDPOINT=https://oss-ap-southeast-6.aliyuncs.com`、`S3_BUCKET_AUDIO=kunshi`、`S3_REGION=ap-southeast-6`，请求发往 `https://kunshi.oss-ap-southeast-6.aliyuncs.com/key`；已含桶名前缀的端点不会重复添加桶名。端点须支持 AWS SigV4 GET/PUT。路径模式保留端点的基础路径。
+
+下载默认上限为 256 MiB（`S3_MAX_DOWNLOAD_BYTES=268435456`），`S3_TIMEOUT_SECONDS` 默认 30 秒，`S3_CA_BUNDLE` 可指定自定义 CA 文件，TLS 验证始终开启。FFmpeg 和 FFprobe 每次调用受 `FFMPEG_TIMEOUT_SECONDS` 限制（默认 120 秒，范围 5..3600）；超时会强制结束并回收子进程。API 收到 SIGINT/SIGTERM 后停止接收请求并等待 HTTP 工作线程退出，Compose 为 worker 保留 5 分钟完成在途任务。
+
+## 批量标注和评估
+
+导出工具使用系统的 `mysql` 命令和 Python 3 标准库，按通话关联最新标签与对应的 Whisper 原文。可组合使用 `--caller-number`、`--callee-number`、`--call-id` 和 `--limit` 筛选。
+
+```sh
+python3 scripts/mvp_annotation_tool.py export --limit 400 --output build/review.csv
+python3 scripts/mvp_annotation_tool.py evaluate --input build/review.csv --output build/evaluation.json
+```
+
+用表格软件打开 UTF-8 BOM CSV 时，将号码和标识列按文本导入。15 个字段各有相邻的 `pred_*`、`correct_*` 列。预测正确时留空修正列，需要清空可空值时填 `null`，证据用 JSON 字符串数组。核对整行后将 `review_status` 设为 `reviewed`。
+
+评估只统计已复核行，逐字段报告准确率、误报率和漏报率。布尔值以 true 为阳性，其他字段按实际出现的取值进行微平均的一对其余类别统计。每组报告整组完全匹配率，并按还款承诺、高还款意愿（评分 ≥ 0.70）、有效联系或合规违规的主判断统计准确率、误报率和漏报率。分母为零时显示 `null`。

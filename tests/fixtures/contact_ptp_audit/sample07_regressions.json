@@ -1,0 +1,3018 @@
+[
+  {
+    "call_id": "anonymized-inverted_negotiation",
+    "call_time": 1792365476,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, am I speaking to Alex?",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 270,
+        "end_ms": 1960,
+        "asr_confidence": 0.852093517780304
+      },
+      {
+        "raw_text": " Ito po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 2410,
+        "end_ms": 3240,
+        "asr_confidence": 0.6144123673439026
+      },
+      {
+        "raw_text": " Yes, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 5000,
+        "end_ms": 5760,
+        "asr_confidence": 0.6630498766899109
+      },
+      {
+        "raw_text": ", ito ay Taylor calling from Atomi. I'm following up on your overdrive.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 5860,
+        "end_ms": 9700,
+        "asr_confidence": 0.6695263981819153
+      },
+      {
+        "raw_text": " Ito po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 8560,
+        "end_ms": 9070,
+        "asr_confidence": 0.7186861038208008
+      },
+      {
+        "raw_text": " Do a Tommy Bill of 394 pesos and 43 cents.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 9685,
+        "end_ms": 13305,
+        "asr_confidence": 0.6806194186210632
+      },
+      {
+        "raw_text": " From your purchase on Lazada, would you be able to make the payment today?",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 13580,
+        "end_ms": 18130,
+        "asr_confidence": 0.8754106760025024
+      },
+      {
+        "raw_text": ", ma'am. Hindi pa, ma'am eh. May problema kasi ako, ma'am, kung hindi ma'am sa...",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 19250,
+        "end_ms": 23660,
+        "asr_confidence": 0.7422632575035095
+      },
+      {
+        "raw_text": " Tidak kong nabayaran, ma'am. Kayo tubuan lang, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 23675,
+        "end_ms": 26945,
+        "asr_confidence": 0.6714162230491638
+      },
+      {
+        "raw_text": ", I understand. May I ask what is preventing you from",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 29450,
+        "end_ms": 32870,
+        "asr_confidence": 0.7989257574081421
+      },
+      {
+        "raw_text": " And I'm making the payment at the moment.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 32865,
+        "end_ms": 34435,
+        "asr_confidence": 0.7091578245162964
+      },
+      {
+        "raw_text": " Ano kasi mami? Kabalik ko lang sa trabaho?",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 35510,
+        "end_ms": 38320,
+        "asr_confidence": 0.6879376769065857
+      },
+      {
+        "raw_text": " I see. Since you mentioned the 30th, that is a bit far off.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 40670,
+        "end_ms": 44420,
+        "asr_confidence": 0.8498138785362244
+      },
+      {
+        "raw_text": " To prevent further reminders and protect your standing with us.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 45120,
+        "end_ms": 48240,
+        "asr_confidence": 0.908873736858368
+      },
+      {
+        "raw_text": " Can you try to settle it today or tomorrow instead?",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 48625,
+        "end_ms": 51405,
+        "asr_confidence": 0.9637511372566224
+      },
+      {
+        "raw_text": " Sige ba, tingnan ko ma'am. Hiram lang siguro ako.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 54030,
+        "end_ms": 57000,
+        "asr_confidence": 0.6016455292701721
+      },
+      {
+        "raw_text": " I understand that can be.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 61310,
+        "end_ms": 62750,
+        "asr_confidence": 0.5922623872756958
+      },
+      {
+        "raw_text": " Salamat po. Have a good day.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 69530,
+        "end_ms": 71090,
+        "asr_confidence": 0.8950703144073486
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-inverted_broken_line",
+    "call_time": 1792365393,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Kaya lang po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 2740,
+        "end_ms": 3150,
+        "asr_confidence": 0.5726179480552673
+      },
+      {
+        "raw_text": " Alop po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 3460,
+        "end_ms": 3910,
+        "asr_confidence": 0.6104698777198792
+      },
+      {
+        "raw_text": " I'm just gonna lay out it.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 4410,
+        "end_ms": 5470,
+        "asr_confidence": 0.9753499627113342
+      },
+      {
+        "raw_text": " Hello po, si Alex Cruz Pupaito.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 5350,
+        "end_ms": 8350,
+        "asr_confidence": 0.8307406902313232
+      },
+      {
+        "raw_text": " I know.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 5470,
+        "end_ms": 5970,
+        "asr_confidence": 0.8249025940895081
+      },
+      {
+        "raw_text": " Hindi.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 7020,
+        "end_ms": 7520,
+        "asr_confidence": 0.8067995309829712
+      },
+      {
+        "raw_text": " Oho, ito nga po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 14240,
+        "end_ms": 15640,
+        "asr_confidence": 0.7361858487129211
+      },
+      {
+        "raw_text": " Iyos ko, hindi naman magkaintindihan eh.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 21340,
+        "end_ms": 24190,
+        "asr_confidence": 0.6728302240371704
+      },
+      {
+        "raw_text": " Asensya na po, naririnig niyo po ba po?",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 24850,
+        "end_ms": 26850,
+        "asr_confidence": 0.7736481428146362
+      },
+      {
+        "raw_text": " Kayo ang hindi nakakrinig.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 27970,
+        "end_ms": 29920,
+        "asr_confidence": 0.7701612710952759
+      },
+      {
+        "raw_text": " Asensya na po. Mukhang hindi po tayo makaintindihan sa linya.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 31470,
+        "end_ms": 34630,
+        "asr_confidence": 0.8961706757545471
+      },
+      {
+        "raw_text": ", kayo ang hindi nakakarinigaw.",
+        "speaker_id": "channel-1",
+        "speaker_role": "agent",
+        "start_ms": 31840,
+        "end_ms": 33600,
+        "asr_confidence": 0.7810660004615784
+      },
+      {
+        "raw_text": " Ta-tawag na lang po kami ulit.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 34885,
+        "end_ms": 36235,
+        "asr_confidence": 0.8832792043685913
+      },
+      {
+        "raw_text": " Salamat po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 36235,
+        "end_ms": 37125,
+        "asr_confidence": 0.9178862571716307
+      },
+      {
+        "raw_text": " Paalam.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 37125,
+        "end_ms": 37655,
+        "asr_confidence": 0.9160181283950806
+      },
+      {
+        "raw_text": " Paalam.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 37655,
+        "end_ms": 38165,
+        "asr_confidence": 0.8578608632087708
+      }
+    ],
+    "expected_contact": "unclear",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-relay",
+    "call_time": 1792366788,
+    "detected_language": "tl-PH",
+    "segments": [
+      {
+        "raw_text": " I got it.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1350,
+        "end_ms": 3900,
+        "asr_confidence": 0.9961459040641784
+      },
+      {
+        "raw_text": " Hello, si Alex Cruz po ba to?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1540,
+        "end_ms": 4410,
+        "asr_confidence": 0.6847633123397827
+      },
+      {
+        "raw_text": " Magkaka-biya ay ako si tamang iinipin bihan.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 4725,
+        "end_ms": 7325,
+        "asr_confidence": 0.880595862865448
+      },
+      {
+        "raw_text": " Pasensya na po sa abala. Pakisabi kay Alex Cruz.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5030,
+        "end_ms": 9280,
+        "asr_confidence": 0.7764878869056702
+      },
+      {
+        "raw_text": ", ang loan na nasa more gold ay due na po ngayon araw. Pakibayaran",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9615,
+        "end_ms": 13325,
+        "asr_confidence": 0.843806266784668
+      },
+      {
+        "raw_text": " Hulungan ko.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 10000,
+        "end_ms": 11500,
+        "asr_confidence": 0.7481266856193542
+      },
+      {
+        "raw_text": " Salamat po sa lalong madaling panahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 13320,
+        "end_ms": 15110,
+        "asr_confidence": 0.8538923859596252
+      },
+      {
+        "raw_text": " O, coffee.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 13595,
+        "end_ms": 16345,
+        "asr_confidence": 0.7332214117050171
+      }
+    ],
+    "expected_contact": "third_party",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-relative_reference",
+    "call_time": 1792367217,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Linawag.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1060,
+        "end_ms": 1860,
+        "asr_confidence": 0.9366456866264344
+      },
+      {
+        "raw_text": " Hello po, good morning. This is Taylor from Sky Rohedofi.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1460,
+        "end_ms": 5310,
+        "asr_confidence": 0.7108525633811951
+      },
+      {
+        "raw_text": " Over the recorded line. Pwede ko po makausap si Ms. Alex Cruz.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5365,
+        "end_ms": 9715,
+        "asr_confidence": 0.7842650413513184
+      },
+      {
+        "raw_text": " Pa.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 10940,
+        "end_ms": 11380,
+        "asr_confidence": 0.7445863485336304
+      },
+      {
+        "raw_text": " Hi ma'am, magandang umaga po. Si Taylor po, ito ma'am ng Sky Road Head Office, over the record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 11830,
+        "end_ms": 16240,
+        "asr_confidence": 0.7880540490150452
+      },
+      {
+        "raw_text": " O.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 12820,
+        "end_ms": 13140,
+        "asr_confidence": 0.7308952808380127
+      },
+      {
+        "raw_text": " Ang required deadline, regarding na po ito ma'am kay Miss Sam Cruz.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 16215,
+        "end_ms": 20215,
+        "asr_confidence": 0.6527133584022522
+      },
+      {
+        "raw_text": " Ang Sample, naiprovide niyo po kay ma'am na trust.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 20520,
+        "end_ms": 24590,
+        "asr_confidence": 0.714924156665802
+      },
+      {
+        "raw_text": " Pusted contact reference kay Sky Road office and sa ngayon po,",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 24685,
+        "end_ms": 28695,
+        "asr_confidence": 0.6749969124794006
+      },
+      {
+        "raw_text": " Updating lamang po ito ng kanyang mobile number.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 28920,
+        "end_ms": 31490,
+        "asr_confidence": 0.8924295902252197
+      },
+      {
+        "raw_text": " Okay lang ba na makausap ka?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 32140,
+        "end_ms": 34140,
+        "asr_confidence": 0.8264340162277222
+      },
+      {
+        "raw_text": " Okay lang po, ano po yun?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 35690,
+        "end_ms": 37030,
+        "asr_confidence": 0.7721542119979858
+      },
+      {
+        "raw_text": " Okay, salamat po for allowing me to.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 36190,
+        "end_ms": 37870,
+        "asr_confidence": 0.6806783080101013
+      },
+      {
+        "raw_text": " Tama po ma-confirm ko lang si Ms. Alex Cruz po ito.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 38830,
+        "end_ms": 42990,
+        "asr_confidence": 0.797402560710907
+      },
+      {
+        "raw_text": " Yes ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 43380,
+        "end_ms": 44140,
+        "asr_confidence": 0.7103006839752197
+      },
+      {
+        "raw_text": ", salamat po sa inyong confirmation. Verify ko lang po over the recorded line ma'am.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 44520,
+        "end_ms": 48870,
+        "asr_confidence": 0.8545985221862793
+      },
+      {
+        "raw_text": " Ano po nila? Kailangan niyo po ba si Ms. Sam Cruz?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 48845,
+        "end_ms": 51745,
+        "asr_confidence": 0.6589092016220093
+      },
+      {
+        "raw_text": " Sample.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 52570,
+        "end_ms": 53850,
+        "asr_confidence": 0.7358042001724243
+      },
+      {
+        "raw_text": " Asawa sa po ng kapatid ko.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 55090,
+        "end_ms": 57040,
+        "asr_confidence": 0.7626104354858398
+      },
+      {
+        "raw_text": " Okay po, thank you for that information.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 56990,
+        "end_ms": 60980,
+        "asr_confidence": 0.8418781161308289
+      },
+      {
+        "raw_text": " Ano napit lang ba sa area? Or nandiyan po ba siya? Pwede ko siya makausap?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 61095,
+        "end_ms": 64905,
+        "asr_confidence": 0.8126783967018127
+      },
+      {
+        "raw_text": " Malayo po ma, mandito po ako sa Sample City.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 66530,
+        "end_ms": 69990,
+        "asr_confidence": 0.745577335357666
+      },
+      {
+        "raw_text": " Tapos siya doon sa may baranggay lang po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 70015,
+        "end_ms": 72415,
+        "asr_confidence": 0.8124235272407532
+      },
+      {
+        "raw_text": " I understand, ma'am.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 72830,
+        "end_ms": 74590,
+        "asr_confidence": 0.778794527053833
+      },
+      {
+        "raw_text": " Mayroon na lang ba kayong updated number niya, ma'am?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 74590,
+        "end_ms": 77230,
+        "asr_confidence": 0.8684177398681641
+      },
+      {
+        "raw_text": " Pwede namin matawagan, importante lang ko sana.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 77265,
+        "end_ms": 80085,
+        "asr_confidence": 0.6985360383987427
+      },
+      {
+        "raw_text": " Ah, sige po ba. Ay, wala po kung nagbago kasi yung number niya.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 81870,
+        "end_ms": 86290,
+        "asr_confidence": 0.7123613953590393
+      },
+      {
+        "raw_text": " Agent. Oo, okay po. Mayroon ba siyang naibigay sa iyong update?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 86550,
+        "end_ms": 90960,
+        "asr_confidence": 0.7677420377731323
+      },
+      {
+        "raw_text": " Ma'am, na naka-save sa inyo ngayon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 90945,
+        "end_ms": 92955,
+        "asr_confidence": 0.7488921880722046
+      },
+      {
+        "raw_text": " Wala po, pero...",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 95340,
+        "end_ms": 96810,
+        "asr_confidence": 0.6853100657463074
+      },
+      {
+        "raw_text": " Hindi ko po yun sa ano niya, sa yung anak niya.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 97190,
+        "end_ms": 101250,
+        "asr_confidence": 0.7931662797927856
+      },
+      {
+        "raw_text": " Pag tamawa kayo ulit, tsaka ko na ibigay.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 101235,
+        "end_ms": 104065,
+        "asr_confidence": 0.7112906575202942
+      },
+      {
+        "raw_text": " Okay.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 101670,
+        "end_ms": 102490,
+        "asr_confidence": 0.7288349866867065
+      },
+      {
+        "raw_text": " If ever na lang mga usap mo mga mga...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 104680,
+        "end_ms": 108680,
+        "asr_confidence": 0.5917779207229614
+      },
+      {
+        "raw_text": " No, si Ms. Sam Cruz. So yun na lang.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 108945,
+        "end_ms": 112945,
+        "asr_confidence": 0.9371764063835144
+      },
+      {
+        "raw_text": " Anakabayan na po ba siya?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 111370,
+        "end_ms": 113930,
+        "asr_confidence": 0.6796799302101135
+      },
+      {
+        "raw_text": " Ma pasensyon na ho, hiyo, I understand.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 114930,
+        "end_ms": 118380,
+        "asr_confidence": 0.9590763449668884
+      },
+      {
+        "raw_text": " May natihan po ang concern po nila.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 118385,
+        "end_ms": 120565,
+        "asr_confidence": 0.6312360763549805
+      },
+      {
+        "raw_text": " However, due to Data Privacy App, hindi po ako makapag-provide ng lead.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 121000,
+        "end_ms": 125120,
+        "asr_confidence": 0.7440401315689087
+      },
+      {
+        "raw_text": ", ma'am. Importante ho na makarating sa kanya na tumatawag ko.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 125115,
+        "end_ms": 129595,
+        "asr_confidence": 0.7374324798583984
+      },
+      {
+        "raw_text": " Ah.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 126400,
+        "end_ms": 126900,
+        "asr_confidence": 0.6884787678718567
+      },
+      {
+        "raw_text": " Pwede siya mag-reach out sa aming hotline number.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 129570,
+        "end_ms": 133070,
+        "asr_confidence": 0.7327762842178345
+      },
+      {
+        "raw_text": " Mamlo na 0900-0000000.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 133085,
+        "end_ms": 137755,
+        "asr_confidence": 0.663114070892334
+      },
+      {
+        "raw_text": " Agent, bagitin nyo na lang ma'am na tumatawag si Iscayro.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 138440,
+        "end_ms": 141920,
+        "asr_confidence": 0.6871217489242554
+      },
+      {
+        "raw_text": " Tiki po, yun lang namang ma'am, salamat. Pasensya na kay sir.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 142315,
+        "end_ms": 145475,
+        "asr_confidence": 0.6718266010284424
+      },
+      {
+        "raw_text": " Saan ang isang ipapag-",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 142890,
+        "end_ms": 143780,
+        "asr_confidence": 0.7397485375404358
+      },
+      {
+        "raw_text": " Sa abala. Magandang umaga po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 145460,
+        "end_ms": 147250,
+        "asr_confidence": 0.7992801070213318
+      }
+    ],
+    "expected_contact": "third_party",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-identity_asr_yes",
+    "call_time": 1792366398,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, ikaw ba si Alex Cruz?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1570,
+        "end_ms": 4800,
+        "asr_confidence": 0.843687117099762
+      },
+      {
+        "raw_text": " Is po, morning po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 5640,
+        "end_ms": 7460,
+        "asr_confidence": 0.5874881148338318
+      },
+      {
+        "raw_text": " Okay, quick reminder lang po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9030,
+        "end_ms": 11360,
+        "asr_confidence": 0.7764165997505188
+      },
+      {
+        "raw_text": " Ang utang nyo na P1,000 peso sa peso kwento is magduna sa...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 11790,
+        "end_ms": 15470,
+        "asr_confidence": 0.7687250375747681
+      },
+      {
+        "raw_text": " Hello.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 12380,
+        "end_ms": 12820,
+        "asr_confidence": 0.9167296886444092
+      },
+      {
+        "raw_text": " Gusto lang po namin ipaalam sa inyo ng maaga.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 15455,
+        "end_ms": 17485,
+        "asr_confidence": 0.8469533324241638
+      },
+      {
+        "raw_text": " Para may oras kayong makapaghanda?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 19710,
+        "end_ms": 21470,
+        "asr_confidence": 0.9018747806549072
+      },
+      {
+        "raw_text": " Sige po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 24430,
+        "end_ms": 25030,
+        "asr_confidence": 0.7231698036193848
+      },
+      {
+        "raw_text": " Salamat po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 26640,
+        "end_ms": 27470,
+        "asr_confidence": 0.7774558067321777
+      },
+      {
+        "raw_text": " Pwede ko po malaman kung anong oras ang pinakamainam para magbayad?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 27970,
+        "end_ms": 31580,
+        "asr_confidence": 0.9169476628303528
+      },
+      {
+        "raw_text": " Maari po ba kayong magbayad nayong araw?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 36840,
+        "end_ms": 39000,
+        "asr_confidence": 0.907195210456848
+      },
+      {
+        "raw_text": " Kailan ang juwok ko po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 41710,
+        "end_ms": 43180,
+        "asr_confidence": 0.7692312002182007
+      },
+      {
+        "raw_text": ", notate po. Gagawa na lang po ako ng note na sa due date",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 44730,
+        "end_ms": 48470,
+        "asr_confidence": 0.743270218372345
+      },
+      {
+        "raw_text": " Friendly reminder lang po, paki-assign.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 48465,
+        "end_ms": 52095,
+        "asr_confidence": 0.6394428610801697
+      },
+      {
+        "raw_text": " Kaso ng maaga sa araw na iyon kung pwede, para maiwasan mga...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 52130,
+        "end_ms": 56150,
+        "asr_confidence": 0.737476646900177
+      },
+      {
+        "raw_text": " Auberia na pwedeng maka-apekto sa credit record nyo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 56165,
+        "end_ms": 60135,
+        "asr_confidence": 0.7124108672142029
+      },
+      {
+        "raw_text": " Salamat po, bye.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 60680,
+        "end_ms": 62560,
+        "asr_confidence": 0.804058849811554
+      },
+      {
+        "raw_text": " Ito lahat.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 63280,
+        "end_ms": 63780,
+        "asr_confidence": 0.6447445750236511
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-identity_ito",
+    "call_time": 1792366946,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, ikaw ba si Alex Cruz?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1510,
+        "end_ms": 4990,
+        "asr_confidence": 0.8856794834136963
+      },
+      {
+        "raw_text": " Ito po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 5420,
+        "end_ms": 6260,
+        "asr_confidence": 0.6588395833969116
+      },
+      {
+        "raw_text": " Okay. Quick reminder lang po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 7790,
+        "end_ms": 9860,
+        "asr_confidence": 0.7369037866592407
+      },
+      {
+        "raw_text": " Ang utang nyo na P1,000 peso sa Peso Cuento is magduna sa Peso Cuento.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 10570,
+        "end_ms": 14220,
+        "asr_confidence": 0.7499411702156067
+      },
+      {
+        "raw_text": " Gusto lang po namin ipaalam sa inyo ng ma-aga.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14215,
+        "end_ms": 16275,
+        "asr_confidence": 0.7981972694396973
+      },
+      {
+        "raw_text": " Para may oras kayong makapaghanda?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 18470,
+        "end_ms": 20230,
+        "asr_confidence": 0.905514657497406
+      },
+      {
+        "raw_text": " Baba fish and po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 22280,
+        "end_ms": 23280,
+        "asr_confidence": 0.9506394267082214
+      },
+      {
+        "raw_text": " Actually ganito po yun.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 24880,
+        "end_ms": 26410,
+        "asr_confidence": 0.8109563589096069
+      },
+      {
+        "raw_text": " Ang platform namin ay nagbibigay ng exclusive benefits.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 26820,
+        "end_ms": 30190,
+        "asr_confidence": 0.860944390296936
+      },
+      {
+        "raw_text": " Para sa mga customers na magaling magbayad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 30275,
+        "end_ms": 32945,
+        "asr_confidence": 0.943832516670227
+      },
+      {
+        "raw_text": " Mas magandang payment history.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 32945,
+        "end_ms": 34755,
+        "asr_confidence": 0.9111452102661132
+      },
+      {
+        "raw_text": " Mas mataas ang credit limit at mas mababa ang interest rates.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 35140,
+        "end_ms": 38690,
+        "asr_confidence": 0.9306280016899108
+      },
+      {
+        "raw_text": " Kaya kapag nabayaran mo ito ngayon, makakatulong itong ipaangat ang account sa...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 39080,
+        "end_ms": 43090,
+        "asr_confidence": 0.8883225917816162
+      },
+      {
+        "raw_text": " Sanding mo, maasikaso mo ba ito ngayon?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 43185,
+        "end_ms": 46025,
+        "asr_confidence": 0.8036371469497681
+      },
+      {
+        "raw_text": " Saan po ba to?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 46670,
+        "end_ms": 47410,
+        "asr_confidence": 0.7873601317405701
+      },
+      {
+        "raw_text": " Sa totoo lang po, kapag mas maaga kang magbayad, mas mainam to sayo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 49420,
+        "end_ms": 53650,
+        "asr_confidence": 0.8982325792312622
+      },
+      {
+        "raw_text": " Hindi ko po lahat.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 49490,
+        "end_ms": 50120,
+        "asr_confidence": 0.6154459714889526
+      },
+      {
+        "raw_text": " Ang mga customer na may good credit ay makakuha ng exclusive benefits at discounts.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 55030,
+        "end_ms": 59350,
+        "asr_confidence": 0.9122787714004515
+      },
+      {
+        "raw_text": " Kaya, sinasajest namin na magbayad kayo ngayon araw na ito? Ano po sa tingin nyo?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 59840,
+        "end_ms": 64570,
+        "asr_confidence": 0.8823494911193848
+      },
+      {
+        "raw_text": " Maam, saan po ba patay sobrot?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 65930,
+        "end_ms": 67490,
+        "asr_confidence": 0.5931373834609985
+      },
+      {
+        "raw_text": " Naitindihan ko po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 69090,
+        "end_ms": 70210,
+        "asr_confidence": 0.7965015172958374
+      },
+      {
+        "raw_text": " Paalala lang po ulit, nire-recommenda po namin na magbayad on time.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 71090,
+        "end_ms": 74730,
+        "asr_confidence": 0.8628430962562561
+      },
+      {
+        "raw_text": " Para maiwasan ang extra fines.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 74715,
+        "end_ms": 76535,
+        "asr_confidence": 0.8478989005088806
+      },
+      {
+        "raw_text": " Pwede po kayong magbayad sa in-app QR code MLHULEA?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 77010,
+        "end_ms": 80750,
+        "asr_confidence": 0.8132648468017578
+      },
+      {
+        "raw_text": " RDPawnshop, 7-Eleven, GCash o Paymaya.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 81310,
+        "end_ms": 84950,
+        "asr_confidence": 0.7235809564590454
+      },
+      {
+        "raw_text": " Hihintayin po namin ang bayad nyo?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 85275,
+        "end_ms": 87285,
+        "asr_confidence": 0.849708616733551
+      },
+      {
+        "raw_text": " Salamat, bye po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 87890,
+        "end_ms": 89330,
+        "asr_confidence": 0.788193941116333
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-kyc",
+    "call_time": 1792365669,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " No.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 3260,
+        "end_ms": 3570,
+        "asr_confidence": 0.6606751680374146
+      },
+      {
+        "raw_text": " Lupa ko.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5120,
+        "end_ms": 5980,
+        "asr_confidence": 0.8693455457687378
+      },
+      {
+        "raw_text": " Hmm.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 5540,
+        "end_ms": 6040,
+        "asr_confidence": 0.3199922442436218
+      },
+      {
+        "raw_text": " Good morning board. This is a press from Skyra with recorded line for verification purposes.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 6510,
+        "end_ms": 10380,
+        "asr_confidence": 0.5965085625648499
+      },
+      {
+        "raw_text": " May process lang po ito. Sino po ito na ang sagot ng tawa?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 10345,
+        "end_ms": 12345,
+        "asr_confidence": 0.7846472859382629
+      },
+      {
+        "raw_text": " Si Alex wo.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 13950,
+        "end_ms": 15160,
+        "asr_confidence": 0.965987741947174
+      },
+      {
+        "raw_text": " Alex, for verification purposes lang po ito mamarigarding po sa inyong loan up.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 15990,
+        "end_ms": 20340,
+        "asr_confidence": 0.7090233564376831
+      },
+      {
+        "raw_text": " Pabanggit naman po ako ng full name nyo mga.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 20325,
+        "end_ms": 22445,
+        "asr_confidence": 0.6566051840782166
+      },
+      {
+        "raw_text": " Ma'am, kasama po middle name.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 23830,
+        "end_ms": 25370,
+        "asr_confidence": 0.8166749477386475
+      },
+      {
+        "raw_text": " Alex Sample Cruz po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 27140,
+        "end_ms": 29140,
+        "asr_confidence": 0.8718827962875366
+      },
+      {
+        "raw_text": " Tate ma, pabonggit lang nito ako ng birthday nyo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 29980,
+        "end_ms": 32380,
+        "asr_confidence": 0.5454431176185608
+      },
+      {
+        "raw_text": " January 12, 2000.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 33810,
+        "end_ms": 35630,
+        "asr_confidence": 0.8753753900527954
+      },
+      {
+        "raw_text": " Good to hear. Pabanggat na lang din po na ninyong complete permanent address.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 35980,
+        "end_ms": 39430,
+        "asr_confidence": 0.6787205934524536
+      },
+      {
+        "raw_text": " Sample Street po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 41200,
+        "end_ms": 43180,
+        "asr_confidence": 0.5178603529930115
+      },
+      {
+        "raw_text": " Parang blade, parang man.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 45490,
+        "end_ms": 46740,
+        "asr_confidence": 0.892608642578125
+      },
+      {
+        "raw_text": " Barangay Sample po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 45890,
+        "end_ms": 47520,
+        "asr_confidence": 0.8352380394935608
+      },
+      {
+        "raw_text": " Barangay Sample din po ngayon.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 48600,
+        "end_ms": 50450,
+        "asr_confidence": 0.5111772418022156
+      },
+      {
+        "raw_text": " I'm proud of you ma'am.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 51410,
+        "end_ms": 52590,
+        "asr_confidence": 0.6989566087722778
+      },
+      {
+        "raw_text": " Maganda, maganda.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 53720,
+        "end_ms": 54730,
+        "asr_confidence": 0.9005078077316284
+      },
+      {
+        "raw_text": " Siya yung pano.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 55350,
+        "end_ms": 56310,
+        "asr_confidence": 0.8912646770477295
+      },
+      {
+        "raw_text": " In number na ito ma'am, kanina naka-register under SIM Registration.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 56950,
+        "end_ms": 60350,
+        "asr_confidence": 0.7890515327453613
+      },
+      {
+        "raw_text": " Arepo.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 61580,
+        "end_ms": 62220,
+        "asr_confidence": 0.8032146096229553
+      },
+      {
+        "raw_text": " Good to hear. At kung sa kali mam, sa inyo po ba gagamit din yung credit line?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 62640,
+        "end_ms": 66350,
+        "asr_confidence": 0.7378966212272644
+      },
+      {
+        "raw_text": " So, for this po ang pandagdexertition.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 67720,
+        "end_ms": 71140,
+        "asr_confidence": 0.8960288166999817
+      },
+      {
+        "raw_text": ", ito sa personal use. Mayroon po ba ibang tao na pwede",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 71990,
+        "end_ms": 75310,
+        "asr_confidence": 0.6308689713478088
+      },
+      {
+        "raw_text": " Yes.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 74480,
+        "end_ms": 75120,
+        "asr_confidence": 0.7252636551856995
+      },
+      {
+        "raw_text": " Makapag-axis na inyong skyrocket.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 75810,
+        "end_ms": 77810,
+        "asr_confidence": 0.7213255167007446
+      },
+      {
+        "raw_text": " Wala po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 79420,
+        "end_ms": 80150,
+        "asr_confidence": 0.7385650873184204
+      },
+      {
+        "raw_text": " Asko nalang din ma'am kung may bababubang taong, pwede namang gas.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 80840,
+        "end_ms": 84510,
+        "asr_confidence": 0.7057520747184753
+      },
+      {
+        "raw_text": " Sustan niyo iskara ang credit lining nya.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 84515,
+        "end_ms": 86525,
+        "asr_confidence": 0.8739516735076904
+      },
+      {
+        "raw_text": " Awalap po ang olampo doon agad.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 87640,
+        "end_ms": 89560,
+        "asr_confidence": 0.5486276149749756
+      },
+      {
+        "raw_text": " Na-download niya ba ang Skyar application?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 89690,
+        "end_ms": 92690,
+        "asr_confidence": 0.5746498107910156
+      },
+      {
+        "raw_text": " Hello po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 94130,
+        "end_ms": 94890,
+        "asr_confidence": 0.6644797325134277
+      },
+      {
+        "raw_text": " At download na po ba ang Skyro app?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 95370,
+        "end_ms": 97090,
+        "asr_confidence": 0.7549542188644409
+      },
+      {
+        "raw_text": " May swa na download ko na po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 97480,
+        "end_ms": 99140,
+        "asr_confidence": 0.6081458926200867
+      },
+      {
+        "raw_text": " If may question, behind my concern regarding Iskail, or you can reach at number 7.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 99470,
+        "end_ms": 103070,
+        "asr_confidence": 0.5317911505699158
+      },
+      {
+        "raw_text": " May customer service o present the team to Skyro app.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 103125,
+        "end_ms": 105525,
+        "asr_confidence": 0.6281276345252991
+      },
+      {
+        "raw_text": " Sigari naman po sa application nya, mga ka-recipok na SMU Statification.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 105970,
+        "end_ms": 109770,
+        "asr_confidence": 0.5180413126945496
+      },
+      {
+        "raw_text": " May pasibol nyan within this day. At once ma-approve po, may mamokas na.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 109785,
+        "end_ms": 113495,
+        "asr_confidence": 0.9142370820045472
+      },
+      {
+        "raw_text": " O kalimutan magsa ina agreement.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 113470,
+        "end_ms": 114970,
+        "asr_confidence": 0.690344512462616
+      },
+      {
+        "raw_text": " Tiyo lang naman po. Have a nice day.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 114970,
+        "end_ms": 116440,
+        "asr_confidence": 0.7509007453918457
+      },
+      {
+        "raw_text": " Okay po, thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 117710,
+        "end_ms": 118910,
+        "asr_confidence": 0.8033972978591919
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-same_day_bank",
+    "call_time": 1792366298,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Pwede ko na ito.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1580,
+        "end_ms": 2250,
+        "asr_confidence": 0.7395688891410828
+      },
+      {
+        "raw_text": " Salopo, si Alex Cruz po ba ito?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 3450,
+        "end_ms": 5790,
+        "asr_confidence": 0.8570681214332581
+      },
+      {
+        "raw_text": " Naririnig nyo po ba ako?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 22670,
+        "end_ms": 24040,
+        "asr_confidence": 0.884367823600769
+      },
+      {
+        "raw_text": " Okay.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 38930,
+        "end_ms": 39270,
+        "asr_confidence": 0.9917621612548828
+      },
+      {
+        "raw_text": " Na rinig niyo po bafo?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 40950,
+        "end_ms": 42380,
+        "asr_confidence": 0.6345282793045044
+      },
+      {
+        "raw_text": " Nari rin igne ko po ba po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 60250,
+        "end_ms": 61720,
+        "asr_confidence": 0.5004836916923523
+      },
+      {
+        "raw_text": " Sa'yo.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 65020,
+        "end_ms": 65370,
+        "asr_confidence": 0.8680277466773987
+      },
+      {
+        "raw_text": " Salamat po sa pagtupas si Alex Cruz po ba ito?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 67820,
+        "end_ms": 71430,
+        "asr_confidence": 0.8611374497413635
+      },
+      {
+        "raw_text": " Salamat po sa kumpirmasyon. Tumatawaga po on behalf of Skyro Collections.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 75270,
+        "end_ms": 79410,
+        "asr_confidence": 0.8731201887130737
+      },
+      {
+        "raw_text": " Tungkol sa inyong overdue na 1,214 pesos nung October",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 79425,
+        "end_ms": 83295,
+        "asr_confidence": 0.8544993996620178
+      },
+      {
+        "raw_text": " 18-2026. Makakabayad po ba kayo may ualao.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 83290,
+        "end_ms": 86600,
+        "asr_confidence": 0.667451798915863
+      },
+      {
+        "raw_text": " Babaya, yata mama ya.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 90710,
+        "end_ms": 91830,
+        "asr_confidence": 0.5926147699356079
+      },
+      {
+        "raw_text": " Sige po, nasusundan ko. Confirm ko lang. Makakapagbayap po kayo today?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 93850,
+        "end_ms": 97880,
+        "asr_confidence": 0.8551729321479797
+      },
+      {
+        "raw_text": " Oh, mama ya.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 99410,
+        "end_ms": 100170,
+        "asr_confidence": 0.8550577759742737
+      },
+      {
+        "raw_text": " Sige po, saan po kayo magbabayad? GCash, Maya, 7-Eleven o Bank?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 102200,
+        "end_ms": 106590,
+        "asr_confidence": 0.8289716839790344
+      },
+      {
+        "raw_text": " Diwapin sa prof. Alang.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 108260,
+        "end_ms": 109820,
+        "asr_confidence": 0.9269618988037108
+      },
+      {
+        "raw_text": " Pakiunit lang po kung saan kayong magbabayad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 111890,
+        "end_ms": 113910,
+        "asr_confidence": 0.8956472873687744
+      },
+      {
+        "raw_text": " Salamat po. Iconfirm ko lang po na magbabayad kayo ng P1,214.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 129630,
+        "end_ms": 133910,
+        "asr_confidence": 0.8167380690574646
+      },
+      {
+        "raw_text": " Sa today, via bank.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 134095,
+        "end_ms": 136065,
+        "asr_confidence": 0.7269464731216431
+      },
+      {
+        "raw_text": " Inform ko lang din po na may 25 pesos na fee.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 136065,
+        "end_ms": 137995,
+        "asr_confidence": 0.8581929206848145
+      },
+      {
+        "raw_text": " Para sa bank. Salamat po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 137970,
+        "end_ms": 139570,
+        "asr_confidence": 0.7479026317596436
+      },
+      {
+        "raw_text": ", salamat po sa inyong tugon. Kung may kailanan pa kayong linawin, pwede kayong",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 140110,
+        "end_ms": 143620,
+        "asr_confidence": 0.8693893551826477
+      },
+      {
+        "raw_text": " Magandang bumalik samin. Paalam.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 143615,
+        "end_ms": 145185,
+        "asr_confidence": 0.7194074988365173
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": true,
+    "expected_amount": 1214,
+    "expected_method": "bank_transfer"
+  },
+  {
+    "call_id": "anonymized-send_after_work",
+    "call_time": 1792366300,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, si Alex Cruz po ba ito?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1540,
+        "end_ms": 4900,
+        "asr_confidence": 0.7178581953048706
+      },
+      {
+        "raw_text": " Hello? Hello?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1730,
+        "end_ms": 3140,
+        "asr_confidence": 0.7924602627754211
+      },
+      {
+        "raw_text": " Ako po si Taylor, collection department representative ng Moregold.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 7680,
+        "end_ms": 12070,
+        "asr_confidence": 0.8305180072784424
+      },
+      {
+        "raw_text": " Meron po kayong loan na nakakahalaga ng P1,000.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 12395,
+        "end_ms": 15995,
+        "asr_confidence": 0.8938875794410706
+      },
+      {
+        "raw_text": " Makakabayad po ba kayong ngayong araw?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 16450,
+        "end_ms": 18460,
+        "asr_confidence": 0.9089898467063904
+      },
+      {
+        "raw_text": " Yes po, yes po. I will be sending it later after my work.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 19270,
+        "end_ms": 22430,
+        "asr_confidence": 0.885235071182251
+      },
+      {
+        "raw_text": " Ngayon po ang huling araw, kung hindi po mababayaran ngayon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 24140,
+        "end_ms": 28130,
+        "asr_confidence": 0.9092677235603333
+      },
+      {
+        "raw_text": " Yes, I know, I know, I know.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 26180,
+        "end_ms": 27540,
+        "asr_confidence": 0.8718493580818176
+      },
+      {
+        "raw_text": " Bababa po ang inyong credit score at maapektuhan ang inyong credit score.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 28385,
+        "end_ms": 32255,
+        "asr_confidence": 0.8650469183921814
+      },
+      {
+        "raw_text": " Nguning pag-a-apply sa iba pang mga nagpapautang sa hinaharap.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 32230,
+        "end_ms": 36100,
+        "asr_confidence": 0.7906796932220459
+      },
+      {
+        "raw_text": " Makakabayad po ba kayo ngayon?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 36285,
+        "end_ms": 38305,
+        "asr_confidence": 0.9254697561264038
+      },
+      {
+        "raw_text": " Yes, yes, yes, yes.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 38610,
+        "end_ms": 39950,
+        "asr_confidence": 0.8164045810699463
+      },
+      {
+        "raw_text": " I will be sending it later.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 40800,
+        "end_ms": 42140,
+        "asr_confidence": 0.8730992674827576
+      },
+      {
+        "raw_text": " Okay po.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 41240,
+        "end_ms": 41970,
+        "asr_confidence": 0.8731853365898132
+      },
+      {
+        "raw_text": " Anong oras po kaya?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 42420,
+        "end_ms": 43730,
+        "asr_confidence": 0.8951998353004456
+      },
+      {
+        "raw_text": " Baby!",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 44390,
+        "end_ms": 45350,
+        "asr_confidence": 0.6055421829223633
+      },
+      {
+        "raw_text": " Sa araw na ito ang tina-kamain na magbabayad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 44410,
+        "end_ms": 46310,
+        "asr_confidence": 0.6770501136779785
+      },
+      {
+        "raw_text": " Maybe afternoon, 5pm, yes po 5pm.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 45760,
+        "end_ms": 50100,
+        "asr_confidence": 0.5611118674278259
+      },
+      {
+        "raw_text": " Sige po, maghihintay na lang po kami sa bayad nyo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 52310,
+        "end_ms": 54830,
+        "asr_confidence": 0.902213990688324
+      },
+      {
+        "raw_text": " Kung hindi po namin makita...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 55480,
+        "end_ms": 56980,
+        "asr_confidence": 0.8778793811798096
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 55940,
+        "end_ms": 56580,
+        "asr_confidence": 0.8962759375572205
+      },
+      {
+        "raw_text": " Ta-tawag na lang po ulit kami sa inyo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 57550,
+        "end_ms": 59400,
+        "asr_confidence": 0.8831523060798645
+      },
+      {
+        "raw_text": " Salamat po sa pagsagot sa tawag ko. Magandang araw po. Bye.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 59810,
+        "end_ms": 63810,
+        "asr_confidence": 0.8744385838508606
+      },
+      {
+        "raw_text": " Yes, yes po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 59930,
+        "end_ms": 60630,
+        "asr_confidence": 0.7829042077064514
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 63840,
+        "end_ms": 64320,
+        "asr_confidence": 0.9330100417137146
+      },
+      {
+        "raw_text": " Saan saayang pag-a-pag-a-pag.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 64930,
+        "end_ms": 65720,
+        "asr_confidence": 0.8741421699523926
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": true,
+    "expected_amount": 1000
+  },
+  {
+    "call_id": "anonymized-confirmed_recap",
+    "call_time": 1792365583,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, am I speaking with Alex Cruz?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 440,
+        "end_ms": 3780,
+        "asr_confidence": 0.7871592044830322
+      },
+      {
+        "raw_text": " Alamak.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 6340,
+        "end_ms": 7170,
+        "asr_confidence": 0.9305800795555116
+      },
+      {
+        "raw_text": " Thank you for answering, Alex.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9240,
+        "end_ms": 11430,
+        "asr_confidence": 0.8694527745246887
+      },
+      {
+        "raw_text": " This is Taylor from Atomic Order.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 11430,
+        "end_ms": 13460,
+        "asr_confidence": 0.811790406703949
+      },
+      {
+        "raw_text": " Pag-a-ling regarding your cash loan that was due on October 2, 2017.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 13445,
+        "end_ms": 17285,
+        "asr_confidence": 0.9212803840637208
+      },
+      {
+        "raw_text": " And it's now today's overdue.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 17380,
+        "end_ms": 20250,
+        "asr_confidence": 0.7212527394294739
+      },
+      {
+        "raw_text": " Ascending amount of debt isan libo isandaan aning.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 21035,
+        "end_ms": 24035,
+        "asr_confidence": 0.6574651598930359
+      },
+      {
+        "raw_text": " 1,106 is currently past due.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 25110,
+        "end_ms": 28730,
+        "asr_confidence": 0.7787197232246399
+      },
+      {
+        "raw_text": " And I'd like to confirm if you are able to settle this today.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 29075,
+        "end_ms": 33045,
+        "asr_confidence": 0.8922048211097717
+      },
+      {
+        "raw_text": " May be on October 25, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 34750,
+        "end_ms": 39110,
+        "asr_confidence": 0.751174807548523
+      },
+      {
+        "raw_text": " I understand you may need more time.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 40890,
+        "end_ms": 43100,
+        "asr_confidence": 0.9413200616836548
+      },
+      {
+        "raw_text": ", but since your payment is already 2 days overdue, settling it to",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 43630,
+        "end_ms": 47950,
+        "asr_confidence": 0.7965307235717773
+      },
+      {
+        "raw_text": " Would help you avoid accumulating higher late-price debt.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 48025,
+        "end_ms": 51305,
+        "asr_confidence": 0.9188194870948792
+      },
+      {
+        "raw_text": " And potential credit reporting, would you be able to make?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 51530,
+        "end_ms": 55570,
+        "asr_confidence": 0.7707384824752808
+      },
+      {
+        "raw_text": ", ito ang mga pag-i-payment ngayon, instead of waiting at waiting.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 55605,
+        "end_ms": 59705,
+        "asr_confidence": 0.8762364387512207
+      },
+      {
+        "raw_text": " Until October 25th.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 59700,
+        "end_ms": 61400,
+        "asr_confidence": 0.6615960597991943
+      },
+      {
+        "raw_text": " I'm not sure I understand ito.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 64180,
+        "end_ms": 66180,
+        "asr_confidence": 0.922679603099823
+      },
+      {
+        "raw_text": " Diyos mo ba?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 64600,
+        "end_ms": 65400,
+        "asr_confidence": 0.7432605624198914
+      },
+      {
+        "raw_text": " Yes, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 66480,
+        "end_ms": 67280,
+        "asr_confidence": 0.6922421455383301
+      },
+      {
+        "raw_text": " Could you please confirm if you can make a payment today for your overdraft?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 67130,
+        "end_ms": 71060,
+        "asr_confidence": 0.8866018652915955
+      },
+      {
+        "raw_text": " How much is your amount of isang libo, isang daan, anin?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 71045,
+        "end_ms": 74025,
+        "asr_confidence": 0.6164507865905762
+      },
+      {
+        "raw_text": " That's great to hear, Alex. Just to confirm.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 77080,
+        "end_ms": 80720,
+        "asr_confidence": 0.8351373672485352
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 77330,
+        "end_ms": 77740,
+        "asr_confidence": 0.7628111243247986
+      },
+      {
+        "raw_text": " Yes ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 78870,
+        "end_ms": 79540,
+        "asr_confidence": 0.7003704905509949
+      },
+      {
+        "raw_text": " You'll pay isang libo, isang daan anim today.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 81150,
+        "end_ms": 84310,
+        "asr_confidence": 0.7334010601043701
+      },
+      {
+        "raw_text": " What exact time can you make this payment?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 84585,
+        "end_ms": 87075,
+        "asr_confidence": 0.9479638934135436
+      },
+      {
+        "raw_text": " Thank you for confirming.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 89930,
+        "end_ms": 91490,
+        "asr_confidence": 0.9326886534690856
+      },
+      {
+        "raw_text": " Agent mahalang.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 90210,
+        "end_ms": 90970,
+        "asr_confidence": 0.8377873301506042
+      },
+      {
+        "raw_text": " To help me record this on your account.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 92130,
+        "end_ms": 94370,
+        "asr_confidence": 0.8651074171066284
+      },
+      {
+        "raw_text": " Could you please tell me the specific time today?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 94930,
+        "end_ms": 98270,
+        "asr_confidence": 0.8674532771110535
+      },
+      {
+        "raw_text": " You'll be making the payment.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 98335,
+        "end_ms": 99825,
+        "asr_confidence": 0.8247023224830627
+      },
+      {
+        "raw_text": " Yes, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 99580,
+        "end_ms": 102390,
+        "asr_confidence": 0.5951417088508606
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 105300,
+        "end_ms": 106100,
+        "asr_confidence": 0.7818191051483154
+      },
+      {
+        "raw_text": " Great!",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 105310,
+        "end_ms": 105810,
+        "asr_confidence": 0.4933678209781647
+      },
+      {
+        "raw_text": " Since you've confirmed.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 106790,
+        "end_ms": 108230,
+        "asr_confidence": 0.6890338659286499
+      },
+      {
+        "raw_text": " Could you please tell me the exact time today you'll be making the...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 108730,
+        "end_ms": 112310,
+        "asr_confidence": 0.8497033715248108
+      },
+      {
+        "raw_text": " Payment of Ipan lipo isandaan anin.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 112495,
+        "end_ms": 116685,
+        "asr_confidence": 0.9281238317489624
+      },
+      {
+        "raw_text": " This helps me know to keep it properly on your account.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 116930,
+        "end_ms": 119920,
+        "asr_confidence": 0.7713013291358948
+      },
+      {
+        "raw_text": " Okay, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 125180,
+        "end_ms": 126650,
+        "asr_confidence": 0.599035382270813
+      },
+      {
+        "raw_text": " Alex, are you scaring?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 125820,
+        "end_ms": 127030,
+        "asr_confidence": 0.5953948497772217
+      },
+      {
+        "raw_text": " I know the musical song.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 128710,
+        "end_ms": 131710,
+        "asr_confidence": 0.9145514369010924
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 129900,
+        "end_ms": 130700,
+        "asr_confidence": 0.8205005526542664
+      },
+      {
+        "raw_text": " Excellent.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 133740,
+        "end_ms": 134550,
+        "asr_confidence": 0.9886485934257508
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 135060,
+        "end_ms": 135570,
+        "asr_confidence": 0.994568943977356
+      },
+      {
+        "raw_text": ", just to confirm, you will pay Izan libo isan",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 135290,
+        "end_ms": 138740,
+        "asr_confidence": 0.6595666408538818
+      },
+      {
+        "raw_text": " Pus na laba.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 136490,
+        "end_ms": 137870,
+        "asr_confidence": 0.870406448841095
+      },
+      {
+        "raw_text": " Magandaan ang name right now.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 138735,
+        "end_ms": 140275,
+        "asr_confidence": 0.8710968494415283
+      },
+      {
+        "raw_text": " Ba't nga, ito si duke.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 140740,
+        "end_ms": 142400,
+        "asr_confidence": 0.8738527894020081
+      },
+      {
+        "raw_text": " Complete this quickly. Please open the...",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 141140,
+        "end_ms": 143570,
+        "asr_confidence": 0.748788058757782
+      },
+      {
+        "raw_text": " Saan ka ba?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 144380,
+        "end_ms": 145380,
+        "asr_confidence": 0.8284420967102051
+      },
+      {
+        "raw_text": " Thank you for your time.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 144490,
+        "end_ms": 145890,
+        "asr_confidence": 0.9520208835601808
+      },
+      {
+        "raw_text": " Have a great day.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 146770,
+        "end_ms": 147980,
+        "asr_confidence": 0.8833767175674438
+      },
+      {
+        "raw_text": " Kaya lang.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 147430,
+        "end_ms": 147930,
+        "asr_confidence": 0.746696412563324
+      }
+    ],
+    "expected_contact": "borrower",
+    "expected_ptp": true,
+    "expected_amount": 1106
+  },
+  {
+    "call_id": "anonymized-broadcast-01",
+    "call_time": 1792365317,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Friendly reminder mula sa TechCash, June ang iyong loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 880,
+        "end_ms": 4940,
+        "asr_confidence": 0.8195334076881409
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong mandaling tarahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5135,
+        "end_ms": 9135,
+        "asr_confidence": 0.7399681806564331
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 6920,
+        "end_ms": 7840,
+        "asr_confidence": 0.974435031414032
+      },
+      {
+        "raw_text": " Ina saan, magigyan ko. Saan, saan.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 9020,
+        "end_ms": 10900,
+        "asr_confidence": 0.8485614657402039
+      },
+      {
+        "raw_text": " Ang magandang payment record ay makakatulong upang mapanatili ang account at credit record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9330,
+        "end_ms": 14000,
+        "asr_confidence": 0.895987331867218
+      },
+      {
+        "raw_text": " Mangyaring magbayad agad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14400,
+        "end_ms": 15660,
+        "asr_confidence": 0.8773889541625977
+      },
+      {
+        "raw_text": " Anong may natitiang po?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 15000,
+        "end_ms": 16970,
+        "asr_confidence": 0.9902909398078918
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-02",
+    "call_time": 1792365382,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 30,
+        "end_ms": 540,
+        "asr_confidence": 0.6927350759506226
+      },
+      {
+        "raw_text": " Friendly reminder mula sa TechCash, June ang iyong loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 920,
+        "end_ms": 4910,
+        "asr_confidence": 0.8195474743843079
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong mandaling tarahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5155,
+        "end_ms": 8955,
+        "asr_confidence": 0.7462907433509827
+      },
+      {
+        "raw_text": " Ang magandang payment record ay makakatulong upang mapanatili ang payment record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9320,
+        "end_ms": 12480,
+        "asr_confidence": 0.8371265530586243
+      },
+      {
+        "raw_text": " And you'll have found a credit record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 12455,
+        "end_ms": 14055,
+        "asr_confidence": 0.7335568070411682
+      },
+      {
+        "raw_text": " Maaari ko.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 12690,
+        "end_ms": 13970,
+        "asr_confidence": 0.9335054755210876
+      },
+      {
+        "raw_text": " Mangyaring magbayad agad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14430,
+        "end_ms": 15700,
+        "asr_confidence": 0.8720465898513794
+      },
+      {
+        "raw_text": " Ito na, ito na.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 15090,
+        "end_ms": 16090,
+        "asr_confidence": 0.7317853569984436
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-03",
+    "call_time": 1792366322,
+    "detected_language": "tl-PH",
+    "segments": [
+      {
+        "raw_text": " Hello? Si Alex Cruz po ba ito?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1560,
+        "end_ms": 5170,
+        "asr_confidence": 0.794379472732544
+      },
+      {
+        "raw_text": " Ito ay tawag mula sa Morgold.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 10480,
+        "end_ms": 12380,
+        "asr_confidence": 0.8456096649169922
+      },
+      {
+        "raw_text": " Tumatawag ako upang ipaalala.",
+        "speaker_id": "channel-0",
+        "speaker_role": "unknown",
+        "start_ms": 12380,
+        "end_ms": 14890,
+        "asr_confidence": 0.943283200263977
+      },
+      {
+        "raw_text": " Na ang iyong utang ay kailangan ng bayaran ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 15065,
+        "end_ms": 18125,
+        "asr_confidence": 0.915935516357422
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-04",
+    "call_time": 1792366443,
+    "detected_language": "tl-PH",
+    "segments": [
+      {
+        "raw_text": " Hello, Si Alex Cruz po ba ito?",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1530,
+        "end_ms": 5060,
+        "asr_confidence": 0.8312646746635437
+      },
+      {
+        "raw_text": ", ito ay tawag mula sa pera mo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 10360,
+        "end_ms": 14260,
+        "asr_confidence": 0.8573086261749268
+      },
+      {
+        "raw_text": " Paalala na ang iyong utan ay kailangan ng bayaran ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14255,
+        "end_ms": 18255,
+        "asr_confidence": 0.8662139773368835
+      },
+      {
+        "raw_text": " Inirerecommenda namin na bayaran mo ito sa lalong madaling panahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 18620,
+        "end_ms": 22420,
+        "asr_confidence": 0.8605380654335022
+      },
+      {
+        "raw_text": " Upang maiwasan ang pagkawalan ng mga benifisyo tulad ng mas",
+        "speaker_id": "channel-0",
+        "speaker_role": "unknown",
+        "start_ms": 22625,
+        "end_ms": 26655,
+        "asr_confidence": 0.8088592290878296
+      },
+      {
+        "raw_text": " Ang mas mataas na credit limit at mas mababang interest rate sa school.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 26650,
+        "end_ms": 30300,
+        "asr_confidence": 0.8184017539024353
+      },
+      {
+        "raw_text": " Susunod mong loan.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 30285,
+        "end_ms": 32305,
+        "asr_confidence": 0.8574925661087036
+      },
+      {
+        "raw_text": " Tatawag kaming muli upang kumpermahin ang iyong pagbabayad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "customer",
+        "start_ms": 32305,
+        "end_ms": 34305,
+        "asr_confidence": 0.8938935399055481
+      },
+      {
+        "raw_text": " Magandang araw sayo.",
+        "speaker_id": "channel-0",
+        "speaker_role": "unknown",
+        "start_ms": 35430,
+        "end_ms": 36670,
+        "asr_confidence": 0.8869731426239014
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-05",
+    "call_time": 1792366620,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Good day!",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1270,
+        "end_ms": 1910,
+        "asr_confidence": 0.7090730667114258
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1830,
+        "end_ms": 2180,
+        "asr_confidence": 0.9651196599006652
+      },
+      {
+        "raw_text": " Your ATOMI card bill is due today.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 2290,
+        "end_ms": 4680,
+        "asr_confidence": 0.7415831685066223
+      },
+      {
+        "raw_text": " Please settle now in the app.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 4680,
+        "end_ms": 6170,
+        "asr_confidence": 0.8930041193962097
+      },
+      {
+        "raw_text": " To avoid late fees, reduced limits and impact on your credits.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 6205,
+        "end_ms": 10425,
+        "asr_confidence": 0.7892454862594604
+      },
+      {
+        "raw_text": " Ay, ko!",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 8430,
+        "end_ms": 8930,
+        "asr_confidence": 0.8448069095611572
+      },
+      {
+        "raw_text": " If already paid, please contact your employer.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 10410,
+        "end_ms": 12140,
+        "asr_confidence": 0.8966002464294434
+      },
+      {
+        "raw_text": " Kindly disregard this call.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 12570,
+        "end_ms": 13970,
+        "asr_confidence": 0.924325168132782
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14490,
+        "end_ms": 15290,
+        "asr_confidence": 0.8526045083999634
+      },
+      {
+        "raw_text": " Ba't.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 15800,
+        "end_ms": 16110,
+        "asr_confidence": 0.8248995542526245
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-06",
+    "call_time": 1792364442,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hi, Atomi Cardhaller. Your payment of card bill is past due.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 1240,
+        "end_ms": 5380,
+        "asr_confidence": 0.7883822917938232
+      },
+      {
+        "raw_text": " Please settle today to avoid a reduction in your spending limit.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5725,
+        "end_ms": 8955,
+        "asr_confidence": 0.9407418370246888
+      },
+      {
+        "raw_text": " Di na lang po gandaan ngunit.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 5860,
+        "end_ms": 7360,
+        "asr_confidence": 0.8588953018188477
+      },
+      {
+        "raw_text": " Higun na rin, higun na rin.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 8230,
+        "end_ms": 9180,
+        "asr_confidence": 0.8139474391937256
+      },
+      {
+        "raw_text": " Delayed payment may also affect your credit standing.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9230,
+        "end_ms": 12440,
+        "asr_confidence": 0.8664844036102295
+      },
+      {
+        "raw_text": " Ina so.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 9840,
+        "end_ms": 10340,
+        "asr_confidence": 0.7954442501068115
+      },
+      {
+        "raw_text": " Nag-i-email ko siya ako eh.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 10860,
+        "end_ms": 13860,
+        "asr_confidence": 0.9156392812728882
+      },
+      {
+        "raw_text": " And future internal credit assessment, open your ATOMI app.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 12685,
+        "end_ms": 16555,
+        "asr_confidence": 0.7157992124557495
+      },
+      {
+        "raw_text": " And tap Pay Now.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 16990,
+        "end_ms": 18390,
+        "asr_confidence": 0.6372963190078735
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-07",
+    "call_time": 1792365323,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Friendly reminder mula sa Taglish, June ay yung loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 910,
+        "end_ms": 4890,
+        "asr_confidence": 0.8053948283195496
+      },
+      {
+        "raw_text": " Dungo.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 2150,
+        "end_ms": 2850,
+        "asr_confidence": 0.996346950531006
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong nadalim tanahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5135,
+        "end_ms": 8905,
+        "asr_confidence": 0.7382227778434753
+      },
+      {
+        "raw_text": " Yes, ma'am.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 5690,
+        "end_ms": 6710,
+        "asr_confidence": 0.686795711517334
+      },
+      {
+        "raw_text": " Ang magandang payment record ay makakatulong upang mapanatili ang payment record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9300,
+        "end_ms": 12400,
+        "asr_confidence": 0.8361021280288696
+      },
+      {
+        "raw_text": " What do they call?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 9770,
+        "end_ms": 11070,
+        "asr_confidence": 0.6156464219093323
+      },
+      {
+        "raw_text": " Upon accredited record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 12675,
+        "end_ms": 13955,
+        "asr_confidence": 0.9269087314605712
+      },
+      {
+        "raw_text": " Mangyaring magbayad agad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14370,
+        "end_ms": 15640,
+        "asr_confidence": 0.8623346090316772
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-08",
+    "call_time": 1792365350,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Friendly reminder mula sa Techcash, June ay yung loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 890,
+        "end_ms": 4890,
+        "asr_confidence": 0.820202648639679
+      },
+      {
+        "raw_text": " Ang maingun na nila.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 2100,
+        "end_ms": 3310,
+        "asr_confidence": 0.8985780477523804
+      },
+      {
+        "raw_text": " HINDI PO!",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 4440,
+        "end_ms": 4880,
+        "asr_confidence": 0.8462476134300232
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong mandaling tanahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5125,
+        "end_ms": 9125,
+        "asr_confidence": 0.7586999535560608
+      },
+      {
+        "raw_text": " Thank you.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 6290,
+        "end_ms": 6790,
+        "asr_confidence": 0.8398297429084778
+      },
+      {
+        "raw_text": " Ang magandang payment record ay makakatulong upang mapanatili ang account at credit record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9310,
+        "end_ms": 13910,
+        "asr_confidence": 0.9016198515892028
+      },
+      {
+        "raw_text": " Magyaring magbayad agad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14360,
+        "end_ms": 15700,
+        "asr_confidence": 0.7717997431755066
+      },
+      {
+        "raw_text": " Maganda.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 15530,
+        "end_ms": 16030,
+        "asr_confidence": 0.9100369811058044
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-09",
+    "call_time": 1792365408,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Hello, how are you?",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 100,
+        "end_ms": 3650,
+        "asr_confidence": 0.6333429217338562
+      },
+      {
+        "raw_text": " Friendly reminder mula sa Techush. June ayong Loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 620,
+        "end_ms": 4420,
+        "asr_confidence": 0.7794122099876404
+      },
+      {
+        "raw_text": " Lang po, ito lang namay na po. Okay po.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 3645,
+        "end_ms": 6755,
+        "asr_confidence": 0.5549283623695374
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong mandaling tanahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 4830,
+        "end_ms": 8630,
+        "asr_confidence": 0.7633759379386902
+      },
+      {
+        "raw_text": " Appa.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 8030,
+        "end_ms": 8530,
+        "asr_confidence": 0.5541184544563293
+      },
+      {
+        "raw_text": " Maganda.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9020,
+        "end_ms": 9400,
+        "asr_confidence": 0.9618054628372192
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  },
+  {
+    "call_id": "anonymized-broadcast-10",
+    "call_time": 1792365459,
+    "detected_language": "tl-en",
+    "segments": [
+      {
+        "raw_text": " Friendly reminder mula sa Techcash. Due na yung loan ngayong araw.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 900,
+        "end_ms": 4900,
+        "asr_confidence": 0.794124186038971
+      },
+      {
+        "raw_text": " Kindle.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 1360,
+        "end_ms": 1870,
+        "asr_confidence": 0.8019335269927979
+      },
+      {
+        "raw_text": " Mangyaring ayusin at confirmahin ang repayment sa lalong mandaling tarahon.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 5155,
+        "end_ms": 9155,
+        "asr_confidence": 0.7603746056556702
+      },
+      {
+        "raw_text": " Ang ganda, ang ganda ganda.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 8960,
+        "end_ms": 10810,
+        "asr_confidence": 0.8618209362030029
+      },
+      {
+        "raw_text": " Ang magandang payment record ay makakatulong upang mapanatili ang account at credit record.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 9320,
+        "end_ms": 13970,
+        "asr_confidence": 0.8865571022033691
+      },
+      {
+        "raw_text": " Pagalang niya po, so ipalipit ko lahat niyan.",
+        "speaker_id": "channel-1",
+        "speaker_role": "customer",
+        "start_ms": 11920,
+        "end_ms": 15240,
+        "asr_confidence": 0.5773770809173584
+      },
+      {
+        "raw_text": " Mangyaring magbayad agad.",
+        "speaker_id": "channel-0",
+        "speaker_role": "agent",
+        "start_ms": 14390,
+        "end_ms": 15700,
+        "asr_confidence": 0.8086574077606201
+      }
+    ],
+    "expected_contact": "no_human",
+    "expected_ptp": false
+  }
+]

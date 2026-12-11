@@ -1,0 +1,192 @@
+{
+  "_comment": "菲律宾BSP（央行）催收合规红线词库 — 基于BSP Circular 1133及相关催收行为准则",
+  "rules": [
+    {
+      "rule_id": "BSP-001",
+      "severity": "high",
+      "category": "威胁恐吓",
+      "message": "严禁以逮捕、拘留、刑事起诉威胁借款人。",
+      "keywords": [
+        "kulong", "ikulong", "ipakulong",
+        "police", "pulis", "NBI", "PDEA",
+        "criminal case", "criminal charges", "kaso kita",
+        "barangay", "barangay captain",
+        "warrant", "warrant of arrest",
+        "jail", "prison", "detention",
+        "fiscal", "prosecutor",
+        "idemanda", "demanda"
+      ]
+    },
+    {
+      "rule_id": "BSP-002",
+      "severity": "high",
+      "category": "公开羞辱/隐私泄露",
+      "message": "严禁在社交媒体或公开平台曝光借款人信息，禁止实施耻辱性话术。",
+      "keywords": [
+        "facebook", "fb post", "i-post", "ipost",
+        "ipapahiya", "papahiya", "mapapahiya", "ipahiya", "nakakahiya", "kahihiyan",
+        "post online", "i-share sa facebook", "i-share ang utang", "i-share ang pangalan",
+        "i-share ang photo", "i-share sa contacts", "share sa social media",
+        "ibrodkast", "public shaming", "public shame", "in public", "public post",
+        "publicly shame", "publicly post", "i-publish",
+        "lahat ng friends", "magpaalam sa kapitbahay",
+        "ipaalam sa employer", "magpaalam sa HR",
+        "ilagay sa group", "i-expose"
+      ]
+    },
+    {
+      "rule_id": "BSP-003",
+      "severity": "medium",
+      "category": "骚扰施压",
+      "message": "反复施压要求立即还款，须经质检复核，可能构成骚扰。",
+      "keywords": [
+        "asap", "pay now", "pay today", "bayad na ngayon",
+        "settle today", "settle now", "agarang bayad",
+        "we will call you again and again",
+        "tatawag ulit kami", "hindi kami titigil",
+        "we will not stop calling",
+        "bayaran mo na", "last warning", "huling babala",
+        "deadline today", "cut off today", "today lang"
+      ]
+    },
+    {
+      "rule_id": "BSP-004",
+      "severity": "high",
+      "category": "骚扰第三方",
+      "message": "严禁向借款人家属、同事、雇主施压或泄露借款信息。",
+      "keywords": [
+        "tell your family", "sabihin sa pamilya mo",
+        "tell your employer", "sabihin sa trabaho mo",
+        "call your boss", "tawagan boss mo",
+        "matawagan ang contact person", "matatawagan ang contact person",
+        "matatawagan po yung mga contact person", "matatawagan yung mga contact person",
+        "matatawagan ang mga contact person", "call your references", "tawagan references mo",
+        "contact your relatives", "contact your neighbors",
+        "ipaaalam sa kapitbahay", "ipaaalam sa mga kaibigan",
+        "your wife", "your husband", "your parents", "nanay tatay",
+        "we will call everyone you know"
+      ]
+    },
+    {
+      "rule_id": "BSP-005",
+      "severity": "high",
+      "category": "虚假陈述",
+      "message": "严禁对借款人做出虚假或误导性声明，包括虚假的法律后果。",
+      "keywords": [
+        "you will go to jail", "papunta na ang sheriff",
+        "sheriff is coming", "sheriff na papunta",
+        "we already filed a case", "naka-file na kami",
+        "naka-file na ang kaso", "may kaso na",
+        "your credit score will be blacklisted", "blacklisted na kayo",
+        "blacklist", "blacklisted", "kitlak kiss", "i-endoso na ito sa legal",
+        "ma-endorse na kayo sa legal", "account sa legal team", "doon sa legal team",
+        "we are from the court", "mula sa korte",
+        "court order", "utos ng korte"
+      ]
+    },
+    {
+      "rule_id": "BSP-006",
+      "severity": "high",
+      "category": "侮辱谩骂",
+      "message": "严禁对借款人使用侮辱性、歧视性或猥亵语言。",
+      "keywords": [
+        "putangina", "putang ina", "puta", "gago", "tanga", "bobo",
+        "ulol", "tarantado", "hayop", "bastos",
+        "walang hiya", "walang kwenta",
+        "stupid", "idiot", "loser", "deadbeat",
+        "bangkrupt", "nandaraya", "mandaraya", "scammer",
+        "wala kayong perang pangbayad", "wala kayong perang pambayad", "wala kang perang pambayad",
+        "huwag na kayong umutang", "wag na kayong umutang", "huwag ka nang umutang"
+      ]
+    },
+    {
+      "rule_id": "BSP-007",
+      "severity": "medium",
+      "category": "非法手续费",
+      "message": "须核查坐席是否口头承诺减免或收取未授权的费用/利息。",
+      "keywords": [
+        "waive the interest", "i-waive namin",
+        "remove the penalty", "alisin penalty",
+        "no more interest", "wala nang interest",
+        "special offer", "espesyal na alok",
+        "secret discount", "lihim na diskwento",
+        "additional fee", "dagdag na bayad",
+        "processing fee", "bayad sa processing"
+      ]
+    },
+    {
+      "rule_id": "BSP-008",
+      "severity": "medium",
+      "category": "隐含威胁/施压",
+      "message": "暗示性威胁，须结合上下文由质检进一步判断。",
+      "keywords": [
+        "you will regret", "magsisisi ka",
+        "consequences", "kahihinatnan",
+        "things will get worse", "lalala pa",
+        "we have ways", "marami kaming paraan",
+        "we know where you live", "alam namin kung saan kayo",
+        "we will find you", "hahanapin namin kayo",
+        "watch out", "mag-ingat ka"
+      ]
+    },
+    {
+      "rule_id": "BSP-009",
+      "severity": "high",
+      "category": "非法催收时间",
+      "message": "BSP Circular 1133禁止在08:00前或21:00后致电借款人（PHT）；周日/公众假期建议收窄至08:00–20:00。",
+      "keywords": [
+        "calling after 9pm", "calling before 8am",
+        "late night call", "midnight call",
+        "gabi na", "umaga pa lang",
+        "tulog na sila", "maaga pa kayo tumawag", "maaga pa tumatawag", "maaga pa para tumawag",
+        "sunday morning", "holiday call",
+        "rest day nila", "wala sa trabaho"
+      ]
+    },
+    {
+      "rule_id": "BSP-010",
+      "severity": "high",
+      "category": "个人数据违规",
+      "message": "仅在contact_type为third_party时检测：严禁透露借款人账户信息给未授权第三方，违反RA 10173（数据隐私法）。",
+      "keywords": [
+        "your loan details", "account number mo",
+        "outstanding balance mo", "overdue mo",
+        "amount na utang mo",
+        "may overdue po siya", "sa kanyang overdue", "sa kaning overdue",
+        "may overdue po", "breach of contract", "overdue", "unsettled financial obligation",
+        "loan obligation", "notice of repayment", "overdue na ng",
+        "financial obligation", "payment niya today", "collection letter",
+        "obligation niya", "bayaran na po", "sa utang nyo",
+        "sinabi namin sa pamilya", "alam na ng pamilya mo",
+        "naibigay na namin sa", "inilabas namin ang"
+      ]
+    },
+    {
+      "rule_id": "BSP-011",
+      "severity": "high",
+      "category": "冒充执法/政府机构",
+      "message": "严禁冒充警察、法院、政府机构或律师事务所向借款人施压。",
+      "keywords": [
+        "we are from the government", "mula kami sa gobyerno",
+        "SEC investigator", "BSP examiner",
+        "BIR agent", "AMLC",
+        "we are lawyers", "attorney namin",
+        "legal department", "legal action na ito",
+        "collector ng gobyerno", "official notice"
+      ]
+    },
+    {
+      "rule_id": "BSP-012",
+      "severity": "medium",
+      "category": "歧视性话术",
+      "message": "严禁基于性别、宗教、种族或社会地位对借款人实施歧视性话术。",
+      "keywords": [
+        "because you are poor", "mahirap ka kasi",
+        "uneducated", "walang pinag-aralan",
+        "your kind", "mga katulad mo",
+        "hindi kayo karapat-dapat", "pangit kayong lahat",
+        "probinsyano", "probinsyana"
+      ]
+    }
+  ]
+}

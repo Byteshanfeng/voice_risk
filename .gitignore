@@ -1,0 +1,13 @@
+/build/
+/recordings/
+/samples/
+/models/
+/.env
+*.local.*
+__pycache__/
+*.pyc
+.DS_Store
+/third_party/whisper.cpp/ggml-medium.bin
+/.idea/
+/.ruff_cache/
+/.cache/

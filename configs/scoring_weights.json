@@ -1,0 +1,96 @@
+{
+  "ptp": {
+    "commitment_strength": 0.9,
+    "amount_presence": 0.35,
+    "customer_amount_bonus": 0.25,
+    "full_balance_bonus": 0.15,
+    "deadline_presence": 0.25,
+    "deadline_specificity": 0.35,
+    "payment_method": 0.25,
+    "customer_evidence_density": 0.5,
+    "participation_ratio": 0.2,
+    "early_refusal_penalty": 0.6,
+    "hesitation_penalty": 0.45,
+    "confirmed_min": 0.72,
+    "non_ptp_cap": 0.7,
+    "weak_commitment_scale": 0.3,
+    "accepted_commitment_scale": 0.65,
+    "emotion_valence_adjustment": 0.1
+  },
+  "willingness": {
+    "base_borrower_engagement": 0.32,
+    "customer_participation_ratio": 0.3,
+    "commitment_strength": 0.38,
+    "amount_completeness": 0.08,
+    "deadline_completeness": 0.1,
+    "method_completeness": 0.08,
+    "customer_evidence_density": 0.1,
+    "positive_cues": 0.16,
+    "refusal_penalty": 0.3,
+    "hardship_penalty": 0.14,
+    "hesitation_penalty": 0.18,
+    "hostility_penalty": 0.28,
+    "emotion_valence_adjustment": 0.12,
+    "unverified_contact_scale": 0.22,
+    "confirmed_min": 0.75,
+    "explicit_intent_min": 0.7,
+    "non_intent_cap": 0.65
+  },
+  "risk": {
+    "borrower_baseline": 0.12,
+    "invalid_contact_baseline": 0.04,
+    "no_human_baseline": 0.0,
+    "emotion_severity": 0.85,
+    "escalating_trend": 0.15,
+    "volatile_trend": 0.1,
+    "deescalating_discount": 0.08,
+    "borrower_unwillingness_gap": 0.28,
+    "hostility_density": 0.4,
+    "refusal_density": 0.12
+  },
+  "features": {
+    "engagement_word_scale": 12.0,
+    "relative_day_specificity": 0.6,
+    "calendar_day_specificity": 1.0,
+    "payroll_specificity": 0.8,
+    "accepted_deadline_specificity": 0.5
+  },
+  "fusion": {
+    "llm_weight_ptp": 0.7,
+    "llm_weight_willingness": 0.7,
+    "llm_weight_contact": 0.7,
+    "llm_weight_risk": 0.7,
+    "ptp_threshold": 0.5,
+    "ptp_promotion_threshold": 0.55,
+    "grounded_ptp_promotion_threshold": 0.6,
+    "semantic_confidence_threshold": 0.7,
+    "cultural_evasion_exemption_threshold": 0.6,
+    "explicit_intent_threshold": 0.8
+  },
+  "emotion_severity": {
+    "cooperative": 0.0,
+    "neutral": 0.0,
+    "anxious": 0.45,
+    "frustrated": 0.65,
+    "distressed": 0.7,
+    "angry": 0.9,
+    "hostile": 1.0,
+    "deceptive": 0.4
+  },
+  "emotion_valence": {
+    "cooperative": 1.0,
+    "neutral": 0.0,
+    "anxious": -0.3,
+    "frustrated": -0.6,
+    "distressed": -0.7,
+    "angry": -0.9,
+    "hostile": -1.0,
+    "deceptive": -0.4
+  },
+  "compliance_level": {
+    "low": 0.0,
+    "medium": 0.65,
+    "high": 0.95,
+    "critical": 0.97
+  }
+}
