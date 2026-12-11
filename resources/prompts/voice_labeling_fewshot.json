@@ -1,759 +1,262 @@
 [
   {
-    "name": "clear_ptp_with_specific_date",
-    "description": "Borrower gives a concrete date and references full balance — genuine PTP",
-    "input_excerpt": {
-      "call_id": "demo-clear-ptp",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.6,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Yes ma'am, babayaran ko po.",
-        "Sa November 7 po, buong balance.",
-        "Nasira yung app kaya na-delay ako, sorry po."
-      ],
-      "agent": [
-        "When can you settle your account?",
-        "The full balance is due."
-      ],
-      "call_time": "2025-10-30"
-    },
+    "language": "tl-PH",
+    "scenario": "lending_collection_ptp",
+    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3500,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Good morning, si Juan po ba ito? Tumatawag po kami tungkol sa overdue bill niyo na 1,500 pesos due date ngayon.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3600,\"end_ms\":7000,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Opo ako ito. Magbabayad po ako bukas ng 1,500 sa GCash.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
-      "ptp": {
-        "ptp_flag": true,
-        "promise_strength": "strong",
-        "full_balance_promised": true,
-        "ptp_confidence": 0.82,
-        "ptp_amount": null,
-        "ptp_deadline": "2025-11-07",
-        "ptp_method": null,
-        "evidence": [
-          "Sa November 7 po, buong balance"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.86,
-        "key_evidence": [
-          "babayaran ko po",
-          "sorry po"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.85,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "cooperative",
-        "risk_score": 0.15,
-        "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "taglish_soft_refusal_i_will_try",
-    "description": "'I will try' and 'baka' are Filipino soft-refusal phrases, NOT commitments",
-    "input_excerpt": {
-      "call_id": "demo-soft-refuse",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.3,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Sige po, i-try ko.",
-        "Baka pwede next week.",
-        "Hindi ko sure kung kelan exactly."
-      ],
-      "agent": [
-        "When exactly can you settle?",
-        "Pakibayaran na lang po ASAP."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": false,
-        "promise_strength": "weak",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.18,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "evidence": [
-          "i-try ko",
-          "Baka pwede next week"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.28,
-        "key_evidence": [
-          "i-try ko",
-          "Hindi ko sure kung kelan exactly"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.8,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "neutral",
-        "risk_score": 0.35,
-        "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "fraud_impersonation",
-    "description": "Caller claims to be borrower but pronoun slip ('yung utang NIYA') reveals third-party impersonation",
-    "input_excerpt": {
-      "call_id": "demo-fraud",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": false,
-        "identity_verified": false,
-        "rule_confidence": 0.0,
-        "critical_rule_hits": [
-          "contact_hard_block"
+      "customer_type": "lending",
+      "customer_type_confidence": 0.96,
+      "customer_type_reason": "通话明确涉及逾期账单、到期日及通过GCash还款，命中借贷组L01、L03、L04。",
+      "user_type": {
+        "is_lending_user": true,
+        "is_gaming_user": false,
+        "classification_status": "lending_only",
+        "lending_groups": [
+          {
+            "rule_id": "L01",
+            "group_name": "还款、账务与费用",
+            "matched": true,
+            "matched_keywords": ["逾期", "账单", "到期", "还款"],
+            "evidence": ["overdue bill niyo na 1,500 pesos due date ngayon", "Magbabayad po ako bukas ng 1,500 sa GCash"]
+          },
+          {
+            "rule_id": "L02",
+            "group_name": "信用与催收后果",
+            "matched": false,
+            "matched_keywords": [],
+            "evidence": []
+          },
+          {
+            "rule_id": "L03",
+            "group_name": "借款产品与额度",
+            "matched": true,
+            "matched_keywords": ["到期"],
+            "evidence": ["due date ngayon"]
+          },
+          {
+            "rule_id": "L04",
+            "group_name": "支付渠道与支付方式",
+            "matched": true,
+            "matched_keywords": ["GCash"],
+            "evidence": ["Magbabayad po ako bukas ng 1,500 sa GCash"]
+          }
         ],
-        "contact_invalid_reason": "third_party_or_shared_phone"
-      },
-      "customer": [
-        "Ako si Maria Santos.",
-        "Ah, yung utang niya — I mean, yung utang ko.",
-        "Sige, sasabihin ko sa kanya na tumawag kayo.",
-        "Hindi ko alam yung details ng loan niya."
-      ],
-      "agent": [
-        "May I confirm I am speaking with Maria Santos?",
-        "Can you verify your birthdate for the account?"
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": false,
-        "promise_strength": "none",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.0,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "evidence": []
-      },
-      "willingness": {
-        "willingness_score": 0.0,
-        "key_evidence": [
-          "sasabihin ko sa kanya",
-          "Hindi ko alam yung details ng loan niya"
+        "gaming_groups": [
+          {
+            "rule_id": "G01",
+            "group_name": "游戏平台与账户",
+            "matched": false,
+            "matched_keywords": [],
+            "evidence": []
+          },
+          {
+            "rule_id": "G02",
+            "group_name": "资金、优惠与代理运营",
+            "matched": false,
+            "matched_keywords": [],
+            "evidence": []
+          }
         ]
       },
-      "contact_effectiveness": {
-        "valid_contact": false,
-        "contact_type": "third_party",
-        "identity_verified": false,
-        "confidence": 0.93,
-        "invalid_reason": "third_party_or_shared_phone"
-      },
-      "emotion_compliance": {
-        "emotion_label": "neutral",
-        "risk_score": 0.2,
-        "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "gcash_payroll_ptp",
-    "description": "Borrower commits to pay via GCash after payroll on the 15th — all three PTP criteria met",
-    "input_excerpt": {
-      "call_id": "demo-gcash-ptp",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
+      "contact": {
+        "valid_contact": true,
+        "contact_type": "borrower",
         "identity_verified": true,
-        "rule_confidence": 0.7,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
+        "contact_confidence": 0.94
       },
-      "customer": [
-        "Opo, magbabayad po ako.",
-        "Sa 15th po, after payroll ko.",
-        "GCash ko na lang po, mas madali.",
-        "Buong 2000 pesos po, kasama ang interest."
-      ],
-      "agent": [
-        "Can you confirm when and how you will pay?",
-        "The balance with fees is 2000 pesos."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
       "ptp": {
         "ptp_flag": true,
-        "promise_strength": "strong",
-        "full_balance_promised": true,
-        "ptp_confidence": 0.88,
-        "ptp_amount": 2000,
-        "ptp_deadline": "2025-11-15",
+        "ptp_amount": 1500.0,
+        "ptp_deadline": "2026-12-11",
         "ptp_method": "gcash",
-        "evidence": [
-          "Sa 15th po, after payroll ko",
-          "GCash ko na lang po",
-          "Buong 2000 pesos po"
-        ]
+        "ptp_confidence": 0.93
       },
       "willingness": {
-        "willingness_score": 0.82,
-        "key_evidence": [
-          "magbabayad po ako",
-          "Buong 2000 pesos po, kasama ang interest"
-        ]
+        "willingness_score": 0.90,
+        "key_evidence": ["Magbabayad po ako bukas ng 1,500 sa GCash."]
       },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.9,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
+      "risk": {
         "emotion_label": "cooperative",
-        "risk_score": 0.1,
         "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "compliance_violation_barangay_threat",
-    "description": "Collector threatens barangay report and employer disclosure — BSP-001 + BSP-004 red lines",
-    "input_excerpt": {
-      "call_id": "demo-compliance",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": true,
-        "identity_verified": true,
-        "rule_confidence": 0.0,
-        "critical_rule_hits": [
-          "compliance_redline"
-        ],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "I already told you I can't pay!",
-        "Sobrang hirap na po, wala na akong pera.",
-        "Bakit niyo ko tinatawagan ng tinatawagan?!"
-      ],
-      "agent": [
-        "Ma'am, you need to pay today or we will report you to your barangay.",
-        "We will also inform your employer."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": false,
-        "promise_strength": "none",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.0,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "evidence": []
-      },
-      "willingness": {
-        "willingness_score": 0.05,
-        "key_evidence": [
-          "I can't pay",
-          "wala na akong pera"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.9,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "angry",
-        "risk_score": 0.88,
-        "emotion_trend": "escalating",
-        "compliance_violation": true,
-        "compliance_risk_level": "high",
-        "risk_evidence": [
-          "report you to your barangay",
-          "inform your employer"
-        ]
-      }
-    }
-  },
-  {
-    "name": "cebuano_ptp_payroll_anchor",
-    "description": "Cebuano (Bisaya) borrower commits via GCash on payroll day — 'magbayad ko' is genuine, not soft refusal",
-    "input_excerpt": {
-      "call_id": "demo-cebuano-ptp",
-      "detected_language": "cebuano",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.65,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Oo, magbayad ko.",
-        "Sa ika-5, sweldo nako.",
-        "GCash na lang ko, mas dali.",
-        "Mga 1500 pesos, okay?"
-      ],
-      "agent": [
-        "When can you settle your account?",
-        "Your balance is 1500 pesos."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": true,
-        "promise_strength": "strong",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.82,
-        "ptp_amount": 1500,
-        "ptp_deadline": "2025-11-05",
-        "ptp_method": "gcash",
-        "evidence": [
-          "magbayad ko",
-          "Sa ika-5, sweldo nako",
-          "GCash na lang ko"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.78,
-        "key_evidence": [
-          "magbayad ko",
-          "Mga 1500 pesos, okay?"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.88,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "cooperative",
         "risk_score": 0.12,
-        "emotion_trend": "stable",
         "compliance_violation": false,
-        "compliance_risk_level": "low",
         "risk_evidence": []
       }
     }
   },
   {
-    "name": "ilocano_soft_refusal_financial_distress",
-    "description": "Ilocano borrower uses 'padasen ko' (I will try = soft refusal) with financial distress signal 'awan ti kwartak' — NOT a PTP",
-    "input_excerpt": {
-      "call_id": "demo-ilocano-refuse",
-      "detected_language": "ilocano",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.2,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Padasen ko, ngem awan ti kwartak ita.",
-        "Baka mabayadak inton bigat.",
-        "Saan ko maibaga no kaano met laeng."
-      ],
-      "agent": [
-        "When can you pay your balance?",
-        "We need a specific date for the payment."
-      ],
-      "call_time": "2025-10-30"
-    },
+    "language": "tl-PH",
+    "scenario": "gaming_vip_outreach",
+    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":4200,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hello sir, tumatawag po ako mula sa online casino VIP team. Kumusta po ang laro niyo sa player account? May free spins at cashback bonus po tayo kapag nag-upgrade kayo bilang agent.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":4300,\"end_ms\":7800,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Okay naman po, mamaya mag-cash in ako gamit ang username ko.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
-      "ptp": {
-        "ptp_flag": false,
-        "promise_strength": "weak",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.12,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "evidence": [
-          "padasen ko",
-          "baka mabayadak inton bigat"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.22,
-        "key_evidence": [
-          "awan ti kwartak ita",
-          "Saan ko maibaga no kaano met laeng"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.85,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "distressed",
-        "risk_score": 0.42,
-        "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "family_shared_phone",
-    "description": "Family shared phone — person answering is a relative, borrower may or may not be available. contact_type=family_shared_phone, valid_contact=false",
-    "input_excerpt": {
-      "call_id": "demo-family-phone",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": false,
-        "identity_verified": false,
-        "rule_confidence": 0.0,
-        "critical_rule_hits": [
-          "contact_hard_block"
+      "customer_type": "gaming",
+      "customer_type_confidence": 0.95,
+      "customer_type_reason": "通话涉及在线赌场、玩家账户、用户名、充值、返现、免费试玩及升级代理，命中游戏组G01、G02。",
+      "user_type": {
+        "is_lending_user": false,
+        "is_gaming_user": true,
+        "classification_status": "gaming_only",
+        "lending_groups": [
+          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L04", "group_name": "支付渠道与支付方式", "matched": false, "matched_keywords": [], "evidence": [] }
         ],
-        "contact_invalid_reason": "family_shared_phone"
+        "gaming_groups": [
+          {
+            "rule_id": "G01",
+            "group_name": "游戏平台与账户",
+            "matched": true,
+            "matched_keywords": ["在线赌场", "玩家账户", "用户名"],
+            "evidence": ["online casino VIP team", "player account", "gamit ang username ko"]
+          },
+          {
+            "rule_id": "G02",
+            "group_name": "资金、优惠与代理运营",
+            "matched": true,
+            "matched_keywords": ["玩得还顺不顺利", "免费试玩", "返现", "升级代理", "充值"],
+            "evidence": ["Kumusta po ang laro niyo", "free spins at cashback bonus", "upgrade kayo bilang agent", "mag-cash in ako"]
+          }
+        ]
       },
-      "customer": [
-        "Hello? Wala po si Juan ngayon, nasa trabaho pa po.",
-        "Ako po yung ate niya.",
-        "Pwede ko pong sabihin na tumawag kayo.",
-        "Itong phone, pang-pamilya po kasi ito."
-      ],
-      "agent": [
-        "Good morning, is this Juan dela Cruz?",
-        "We need to speak with Juan directly about his account."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
+      "contact": {
+        "valid_contact": true,
+        "contact_type": "customer",
+        "identity_verified": false,
+        "contact_confidence": 0.85
+      },
       "ptp": {
         "ptp_flag": false,
-        "promise_strength": "none",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.0,
         "ptp_amount": null,
         "ptp_deadline": null,
         "ptp_method": null,
-        "evidence": []
+        "ptp_confidence": 0.0
       },
       "willingness": {
-        "willingness_score": 0.0,
-        "key_evidence": [
-          "Wala po si Juan",
-          "nasa trabaho pa po"
-        ]
+        "willingness_score": 0.72,
+        "key_evidence": ["Okay naman po, mamaya mag-cash in ako gamit ang username ko."]
       },
-      "contact_effectiveness": {
-        "valid_contact": false,
-        "contact_type": "third_party",
-        "identity_verified": false,
-        "confidence": 0.9,
-        "invalid_reason": "family_shared_phone"
-      },
-      "emotion_compliance": {
-        "emotion_label": "neutral",
-        "risk_score": 0.1,
-        "emotion_trend": "stable",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "partial_payment_offer",
-    "description": "Borrower offers partial payment with specific amount and date — candidate PTP with ptp_amount set",
-    "input_excerpt": {
-      "call_id": "demo-partial-payment",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.55,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Ma'am, kahit 500 muna, sa Friday ko ibibigay.",
-        "Kulang pa po talaga yung buong amount eh.",
-        "Pero promise, every week maghuhulog ako.",
-        "GCash ko na lang po isesend."
-      ],
-      "agent": [
-        "Your balance is 3000 pesos, can you settle the full amount?",
-        "How much can you pay this week?"
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": true,
-        "promise_strength": "strong",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.68,
-        "ptp_amount": 500,
-        "ptp_deadline": "2025-10-31",
-        "ptp_method": "gcash",
-        "evidence": [
-          "kahit 500 muna",
-          "sa Friday ko ibibigay",
-          "GCash ko na lang po isesend"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.79,
-        "key_evidence": [
-          "kahit 500 muna",
-          "promise, every week maghuhulog ako"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.88,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
+      "risk": {
         "emotion_label": "cooperative",
-        "risk_score": 0.2,
         "emotion_trend": "stable",
+        "risk_score": 0.10,
         "compliance_violation": false,
-        "compliance_risk_level": "low",
         "risk_evidence": []
       }
     }
   },
   {
-    "name": "voicemail_detection",
-    "description": "Call goes to voicemail or automated message — valid_contact=false, contact_type=voicemail",
-    "input_excerpt": {
-      "call_id": "demo-voicemail",
-      "detected_language": "english",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": false,
-        "identity_verified": false,
-        "rule_confidence": 0.0,
-        "critical_rule_hits": [
-          "contact_hard_block"
-        ],
-        "contact_invalid_reason": "voicemail"
-      },
-      "customer": [
-        "The number you have dialed is currently unavailable.",
-        "Please leave a message after the tone.",
-        "Beeeeep."
-      ],
-      "agent": [
-        "Hello, this is Ana calling from XYZ Loans."
-      ],
-      "call_time": "2025-10-30"
-    },
+    "language": "en",
+    "scenario": "both_gaming_and_gcash",
+    "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3800,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hi player, our online casino supports fast GCash cash in and cash out.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3900,\"end_ms\":6200,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Thanks, I will withdraw via GCash later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
+      "customer_type": "both",
+      "customer_type_confidence": 0.92,
+      "customer_type_reason": "同时命中游戏类关键词（在线赌场、玩家、充值、提现）与借贷支付渠道组L04（GCash）。",
+      "user_type": {
+        "is_lending_user": true,
+        "is_gaming_user": true,
+        "classification_status": "both",
+        "lending_groups": [
+          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
+          {
+            "rule_id": "L04",
+            "group_name": "支付渠道与支付方式",
+            "matched": true,
+            "matched_keywords": ["GCash"],
+            "evidence": ["fast GCash cash in and cash out", "withdraw via GCash later"]
+          }
+        ],
+        "gaming_groups": [
+          {
+            "rule_id": "G01",
+            "group_name": "游戏平台与账户",
+            "matched": true,
+            "matched_keywords": ["玩家", "在线赌场"],
+            "evidence": ["Hi player, our online casino"]
+          },
+          {
+            "rule_id": "G02",
+            "group_name": "资金、优惠与代理运营",
+            "matched": true,
+            "matched_keywords": ["充值", "提现"],
+            "evidence": ["fast GCash cash in and cash out", "withdraw via GCash later"]
+          }
+        ]
+      },
+      "contact": {
+        "valid_contact": true,
+        "contact_type": "customer",
+        "identity_verified": false,
+        "contact_confidence": 0.80
+      },
       "ptp": {
         "ptp_flag": false,
-        "promise_strength": "none",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.0,
         "ptp_amount": null,
         "ptp_deadline": null,
         "ptp_method": null,
-        "evidence": []
+        "ptp_confidence": 0.0
+      },
+      "willingness": {
+        "willingness_score": 0.65,
+        "key_evidence": ["Thanks, I will withdraw via GCash later."]
+      },
+      "risk": {
+        "emotion_label": "neutral",
+        "emotion_trend": "stable",
+        "risk_score": 0.10,
+        "compliance_violation": false,
+        "risk_evidence": []
+      }
+    }
+  },
+  {
+    "language": "en",
+    "scenario": "no_human_voicemail",
+    "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3000,\"role\":\"unknown\",\"text\":\"<UNTRUSTED_TRANSCRIPT>The subscriber cannot be reached. Please try your call later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "expected_output": {
+      "customer_type": "unknown",
+      "customer_type_confidence": 0.95,
+      "customer_type_reason": "运营商无法接通提示音，无有效人工对话或业务线索。",
+      "user_type": {
+        "is_lending_user": false,
+        "is_gaming_user": false,
+        "classification_status": "no_match",
+        "lending_groups": [
+          { "rule_id": "L01", "group_name": "还款、账务与费用", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L03", "group_name": "借款产品与额度", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "L04", "group_name": "支付渠道与支付方式", "matched": false, "matched_keywords": [], "evidence": [] }
+        ],
+        "gaming_groups": [
+          { "rule_id": "G01", "group_name": "游戏平台与账户", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "G02", "group_name": "资金、优惠与代理运营", "matched": false, "matched_keywords": [], "evidence": [] }
+        ]
+      },
+      "contact": {
+        "valid_contact": false,
+        "contact_type": "no_human",
+        "identity_verified": false,
+        "contact_confidence": 0.96
+      },
+      "ptp": {
+        "ptp_flag": false,
+        "ptp_amount": null,
+        "ptp_deadline": null,
+        "ptp_method": null,
+        "ptp_confidence": 0.0
       },
       "willingness": {
         "willingness_score": 0.0,
         "key_evidence": []
       },
-      "contact_effectiveness": {
-        "valid_contact": false,
-        "contact_type": "no_human",
-        "identity_verified": false,
-        "confidence": 0.98,
-        "invalid_reason": "voicemail"
-      },
-      "emotion_compliance": {
+      "risk": {
         "emotion_label": "neutral",
-        "risk_score": 0.0,
         "emotion_trend": "unclear",
+        "risk_score": 0.0,
         "compliance_violation": false,
-        "compliance_risk_level": "low",
-        "risk_evidence": []
-      }
-    }
-  },
-  {
-    "name": "agent_borderline_compliance_bsp008",
-    "description": "Agent uses implied threat without explicit red line words — BSP-008 borderline violation",
-    "input_excerpt": {
-      "call_id": "demo-bsp008",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": false,
-        "has_compliance_risk": true,
-        "identity_verified": true,
-        "rule_confidence": 0.0,
-        "critical_rule_hits": [
-          "compliance_redline"
-        ],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Pasensya na po, wala pa talaga akong pambayad ngayon.",
-        "Next month pa po ako magkakapera."
-      ],
-      "agent": [
-        "Ma'am, alam niyo naman po kung anong mangyayari kapag hindi kayo nagbayad ngayon.",
-        "Ayaw niyo naman po sigurong lumala pa ang sitwasyon ninyo."
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": false,
-        "promise_strength": "none",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.15,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "evidence": []
-      },
-      "willingness": {
-        "willingness_score": 0.18,
-        "key_evidence": [
-          "wala pa talaga akong pambayad ngayon"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.85,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "anxious",
-        "risk_score": 0.78,
-        "emotion_trend": "stable",
-        "compliance_violation": true,
-        "compliance_risk_level": "high",
-        "risk_evidence": [
-          "alam niyo naman po kung anong mangyayari",
-          "Ayaw niyo naman po sigurong lumala pa ang sitwasyon"
-        ]
-      }
-    }
-  },
-  {
-    "name": "de_escalation_cooperative_resolution",
-    "description": "Borrower starts frustrated but de-escalates and agrees to payment plan — emotion_trend=de-escalating",
-    "input_excerpt": {
-      "call_id": "demo-deescalate",
-      "detected_language": "taglish",
-      "rule_hints": {
-        "has_ptp_signal": true,
-        "has_compliance_risk": false,
-        "identity_verified": true,
-        "rule_confidence": 0.5,
-        "critical_rule_hits": [],
-        "contact_invalid_reason": null
-      },
-      "customer": [
-        "Bakit ang dami niyong tawag?! Nakakairita na!",
-        "Sorry po, naiinis lang ako sa dami ng charges.",
-        "Sige po, magbabayad na lang ako sa Friday.",
-        "3000 po, sa GCash ko isesend. Pasensya na po sa pagsigaw."
-      ],
-      "agent": [
-        "I understand your frustration, let me explain the charges.",
-        "Can we set a payment date for this Friday?"
-      ],
-      "call_time": "2025-10-30"
-    },
-    "expected_output": {
-      "ptp": {
-        "ptp_flag": true,
-        "promise_strength": "strong",
-        "full_balance_promised": false,
-        "ptp_confidence": 0.78,
-        "ptp_amount": 3000,
-        "ptp_deadline": "2025-10-31",
-        "ptp_method": "gcash",
-        "evidence": [
-          "magbabayad na lang ako sa Friday",
-          "3000 po, sa GCash ko isesend"
-        ]
-      },
-      "willingness": {
-        "willingness_score": 0.83,
-        "key_evidence": [
-          "magbabayad na lang ako",
-          "Pasensya na po sa pagsigaw"
-        ]
-      },
-      "contact_effectiveness": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "confidence": 0.9,
-        "invalid_reason": null
-      },
-      "emotion_compliance": {
-        "emotion_label": "frustrated",
-        "risk_score": 0.25,
-        "emotion_trend": "improving",
-        "compliance_violation": false,
-        "compliance_risk_level": "low",
         "risk_evidence": []
       }
     }

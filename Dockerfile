@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=build /build/voice_risk_mvp /usr/local/bin/voice_risk_mvp
 COPY deploy/mysql/schema.sql deploy/mysql/schema.sql
-COPY configs/ configs/
 COPY resources/ resources/
 COPY scripts/mvp_annotation_tool.py scripts/
 COPY third_party/whisper.cpp/models/for-tests-silero-v5.1.2-ggml.bin third_party/whisper.cpp/models/

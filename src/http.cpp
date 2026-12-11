@@ -196,7 +196,9 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
             throw std::invalid_argument("invalid limit");
         const auto offset = number(req, "offset", 0);
         auto calls = queryCalls(req.get_param_value("caller_number"), req.get_param_value("callee_number"),
-                                req.get_param_value("call_id"), limit, offset);
+                                req.get_param_value("call_id"), limit, offset,
+                                req.get_param_value("customer_type"),
+                                req.get_param_value("classification_status"));
         reply(res, 200, {{"calls", std::move(calls)}});
     });
     server.Get(R"(/api/v1/calls/([^/]+)/transcript)", [](const auto &req, auto &res) {
@@ -214,8 +216,9 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
 void serveHttp() {
     HttpSignals signals;
     httplib::Server server;
-    configureHttp(server, [](const auto &caller, const auto &callee, const auto &call, unsigned limit, unsigned offset) {
-        return Store().calls(caller, callee, call, limit, offset);
+    configureHttp(server, [](const auto &caller, const auto &callee, const auto &call, unsigned limit, unsigned offset,
+                             const auto &customerType, const auto &classificationStatus) {
+        return Store().calls(caller, callee, call, limit, offset, customerType, classificationStatus);
     });
     // The signal handler only sets a flag. stop() and logging run on a normal
     // thread, and listen_after_bind() drains the HTTP worker pool before return.

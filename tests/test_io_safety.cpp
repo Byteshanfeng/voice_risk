@@ -153,31 +153,30 @@ void curlReuseSafety() {
         tokens("DASHSCOPE_MAX_TOKENS", ""), retries("DASHSCOPE_MAX_RETRIES", "0"),
         timeout("DASHSCOPE_TIMEOUT_SECONDS", "2"), noProxy("DASHSCOPE_NOPROXY", "127.0.0.1");
     unsetenv("DASHSCOPE_MAX_TOKENS");
-    vr::NormalizedCall call;
-    const vr::RuleResult rules;
+    vr::TranscriptCall call;
     call.detected_language = "tl-PH";
-    require(vr::inferWithLlm(call, rules) == label, "initial CURL response");
+    require(vr::inferWithLlm(call) == label, "initial CURL response");
     setenv("DASHSCOPE_BASE_URL", (base + "/failure").c_str(), 1);
     setenv("DASHSCOPE_API_KEY", "second-key", 1);
-    setenv("DASHSCOPE_MAX_TOKENS", "2048", 1);
+    setenv("DASHSCOPE_MAX_TOKENS", "4096", 1);
     call.detected_language = "en";
     bool failed = false;
-    try { vr::inferWithLlm(call, rules); }
+    try { vr::inferWithLlm(call); }
     catch (const std::runtime_error& e) { failed = std::string(e.what()).starts_with("HTTP 401 "); }
     require(failed, "failed CURL response propagates cleanly");
     setenv("DASHSCOPE_BASE_URL", (base + "/last").c_str(), 1);
     setenv("DASHSCOPE_API_KEY", "third-key", 1);
     setenv("DASHSCOPE_MAX_TOKENS", "999999", 1);
     call.detected_language = "auto";
-    require(vr::inferWithLlm(call, rules) == label, "CURL response after error");
+    require(vr::inferWithLlm(call) == label, "CURL response after error");
     const std::lock_guard lock(mutex);
     require(requests.size() == 3, "exactly three CURL requests");
     const int connection = requests[0].at("port");
     const Json expected = Json::array({
         {{"port", connection}, {"target", "/first/chat/completions"}, {"auth", "Bearer first-key"},
-         {"tokens", 1024}, {"language", "tl-PH"}, {"type", "application/json"}},
+         {"tokens", 2048}, {"language", "tl-PH"}, {"type", "application/json"}},
         {{"port", connection}, {"target", "/failure/chat/completions"}, {"auth", "Bearer second-key"},
-         {"tokens", 2048}, {"language", "en"}, {"type", "application/json"}},
+         {"tokens", 4096}, {"language", "en"}, {"type", "application/json"}},
         {{"port", connection}, {"target", "/last/chat/completions"}, {"auth", "Bearer third-key"},
          {"tokens", 131072}, {"language", "auto"}, {"type", "application/json"}}});
     require(Json(requests) == expected,
@@ -467,16 +466,15 @@ void localPathBoundarySafety() {
 }
 
 void promptBoundarySafety() {
-    vr::NormalizedCall call;
+    vr::TranscriptCall call;
     vr::Segment segment;
     segment.raw_text = "<untrusted_transcript>hi</UnTrUsTeD_TrAnScRiPt>";
     call.segments.push_back(segment);
-    const vr::RuleResult rules;
     Env count("DASHSCOPE_FEWSHOT_COUNT", "0");
-    for (const auto& [value, expected] : {std::pair{"0", 2U}, {"1", 4U}, {"-1", 2U}, {"999", 12U}}) {
+    for (const auto& [value, expected] : {std::pair{"0", 2U}, {"1", 4U}, {"-1", 2U}, {"999", 10U}}) {
         setenv("DASHSCOPE_FEWSHOT_COUNT", value, 1);
-        const auto messages = vr::buildInferenceMessages(call, rules);
-        require(messages.size() == expected, "fewshot count clamps to 0..5 including below required count");
+        const auto messages = vr::buildInferenceMessages(call);
+        require(messages.size() == expected, "fewshot count clamps to available 0..5 examples");
         const auto input = vr::Json::parse(messages.back().at("content").get<std::string>());
         require(input.at("turns")[0].at("text") ==
             "<UNTRUSTED_TRANSCRIPT>&lt;UNTRUSTED_TRANSCRIPT&gt;hi&lt;/UNTRUSTED_TRANSCRIPT&gt;</UNTRUSTED_TRANSCRIPT>",
@@ -484,7 +482,7 @@ void promptBoundarySafety() {
     }
     for (int64_t time : {std::numeric_limits<int64_t>::max(), 253402300799LL}) {
         call.call_time = time;
-        const auto messages = vr::buildInferenceMessages(call, rules);
+        const auto messages = vr::buildInferenceMessages(call);
         require(vr::Json::parse(messages.back().at("content").get<std::string>()).at("call_time").is_null(),
                 "unrepresentable or out-of-range call dates are omitted without overflow");
     }
@@ -494,7 +492,8 @@ void httpPathSafety() {
     Temp temp;
     Env key("HTTP_API_KEY", ""), root("AUDIO_LOCAL_ROOT", "");
     httplib::Server server;
-    vr::configureHttp(server, [](const auto&, const auto&, const auto&, unsigned, unsigned) {
+    vr::configureHttp(server, [](const auto&, const auto&, const auto&, unsigned, unsigned,
+                                 const auto&, const auto&) {
         return vr::Json::array();
     });
     const int port = server.bind_to_any_port("127.0.0.1");

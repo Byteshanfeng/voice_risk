@@ -1,13 +1,14 @@
 #pragma once
 #include "store.h"
 #include "types.h"
-#include <filesystem>
 #include <chrono>
+#include <filesystem>
 
 namespace vr {
+
 bool supportedAudio(const std::filesystem::path &path);
-bool needsLlm(const NormalizedCall &call, const RuleResult &rules);
 Json labelTranscript(const Json &transcript);
+
 // A persisted ASR result can move to a labeling thread without retaining audio,
 // Whisper state, scratch files, or the producer's database connection.
 struct PreparedRecording {
@@ -16,6 +17,7 @@ struct PreparedRecording {
     std::chrono::steady_clock::time_point startedAt = std::chrono::steady_clock::now();
     int64_t downloadMs = 0, asrMs = 0;
 };
+
 PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task = nullptr);
 Json finishRecording(Store &store, const PreparedRecording &prepared, const Task *task = nullptr);
 
@@ -25,14 +27,17 @@ class TaskHeartbeat {
   public:
     explicit TaskHeartbeat(Task task);
     ~TaskHeartbeat();
-    TaskHeartbeat(const TaskHeartbeat&) = delete;
-    TaskHeartbeat& operator=(const TaskHeartbeat&) = delete;
+    TaskHeartbeat(const TaskHeartbeat &) = delete;
+    TaskHeartbeat &operator=(const TaskHeartbeat &) = delete;
+
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
 Json runRecording(Store &store, Recording rec, const Task *task = nullptr);
 Json relabel(Store &store, const std::string &call, const std::string &transcriptId = "");
 bool processOneTask(Store &store);
 void failTask(Store &store, const Task &task, const std::string &message);
+
 } // namespace vr

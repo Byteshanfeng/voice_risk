@@ -143,6 +143,29 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         }
         for (const auto* table : {"call_transcripts", "call_labels"})
             addColumnIfMissing(table, "id", "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE FIRST");
+        // Upgrade call_labels with pure-LLM customer_type and user_type columns.
+        for (const auto& [column, definition] : {
+                 std::pair{"customer_type", "VARCHAR(32) NULL AFTER llm_used"},
+                 std::pair{"customer_type_confidence", "DECIMAL(5,2) NULL AFTER customer_type"},
+                 std::pair{"is_lending_user", "TINYINT(1) NULL AFTER customer_type_confidence"},
+                 std::pair{"is_gaming_user", "TINYINT(1) NULL AFTER is_lending_user"},
+                 std::pair{"classification_status", "VARCHAR(32) NULL AFTER is_gaming_user"},
+                 std::pair{"matched_groups", "JSON NULL AFTER classification_status"},
+                 std::pair{"matched_keywords", "JSON NULL AFTER matched_groups"}}) {
+            addColumnIfMissing("call_labels", column, definition);
+        }
+        auto addIndexIfMissing = [&](const std::string& table, const std::string& indexName,
+                                     const std::string& cols) {
+            if (!rows("SHOW INDEX FROM " + table + " WHERE Key_name=" + literal(indexName)).empty())
+                return;
+            try {
+                execute("ALTER TABLE " + table + " ADD INDEX " + indexName + " (" + cols + ")");
+            } catch (const SqlError &e) {
+                if (e.code != 1061) throw;
+            }
+        };
+        addIndexIfMissing("call_labels", "idx_labels_customer_type", "customer_type, created_at");
+        addIndexIfMissing("call_labels", "idx_labels_user_type", "is_lending_user, is_gaming_user, created_at");
     }
 }
 
@@ -251,9 +274,46 @@ void Store::saveTranscript(const Transcript &t, const std::string &model) {
 
 Json Store::saveLabels(const std::string &call, const Transcript &t, Json predictions, const Task *task) {
     auto caller = normalizePhPhoneNumber(t.caller), callee = normalizePhPhoneNumber(t.callee);
-    Json label = {{"call_id", call}, {"transcript_id", t.id}, {"caller_number", caller},
-                  {"callee_number", callee}, {"llm_used", predictions.at("llm_used")}};
+    Json label = {{"call_id", call},
+                  {"transcript_id", t.id},
+                  {"caller_number", caller},
+                  {"callee_number", callee},
+                  {"llm_used", predictions.at("llm_used")},
+                  {"customer_type", predictions.at("customer_type")},
+                  {"customer_type_confidence", predictions.at("customer_type_confidence")},
+                  {"customer_type_reason", predictions.at("customer_type_reason")},
+                  {"user_type", predictions.at("user_type")}};
+
+    Json matchedGroups = Json::array();
+    Json matchedKeywords = Json::array();
+    auto collectGroups = [&](const Json &groups) {
+        for (const auto &g : groups) {
+            if (g.at("matched").is_boolean() && g.at("matched").get<bool>()) {
+                matchedGroups.push_back(g.at("rule_id"));
+                for (const auto &kw : g.at("matched_keywords")) {
+                    if (std::find(matchedKeywords.begin(), matchedKeywords.end(), kw) == matchedKeywords.end())
+                        matchedKeywords.push_back(kw);
+                }
+            }
+        }
+    };
+    const auto &ut = predictions.at("user_type");
+    collectGroups(ut.at("lending_groups"));
+    collectGroups(ut.at("gaming_groups"));
+
     std::string columns, values;
+    auto addDirect = [&](const char *name, const Json &value) {
+        columns += "," + std::string(name);
+        values += "," + sqlValue(value);
+    };
+    addDirect("customer_type", predictions.at("customer_type"));
+    addDirect("customer_type_confidence", predictions.at("customer_type_confidence"));
+    addDirect("is_lending_user", ut.at("is_lending_user"));
+    addDirect("is_gaming_user", ut.at("is_gaming_user"));
+    addDirect("classification_status", ut.at("classification_status"));
+    addDirect("matched_groups", matchedGroups);
+    addDirect("matched_keywords", matchedKeywords);
+
     auto addFields = [&](const char *group, std::initializer_list<const char *> names) {
         for (const auto *name : names) {
             columns += "," + std::string(name);
@@ -266,6 +326,8 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
     addFields("willingness", {"willingness_score", "key_evidence"});
     addFields("contact", {"valid_contact", "contact_type", "identity_verified", "contact_confidence"});
     addFields("risk", {"emotion_label", "emotion_trend", "risk_score", "compliance_violation"});
+    if (predictions.at("risk").contains("risk_evidence"))
+        label["risk"]["risk_evidence"] = predictions.at("risk").at("risk_evidence");
     for (unsigned attempt = 0;; ++attempt) {
         try {
             Transaction tx(db.get());
@@ -301,7 +363,7 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
 }
 
 Json Store::calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
-                  unsigned offset) {
+                  unsigned offset, const std::string &customerType, const std::string &classificationStatus) {
     std::string sql = "SELECT l.result_data,t.transcript_data FROM call_labels l JOIN call_transcripts t "
                       "USING(call_id,transcript_id) WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE "
                       "n.call_id=l.call_id AND n.result_version>l.result_version)";
@@ -311,6 +373,10 @@ Json Store::calls(const std::string &caller, const std::string &callee, const st
         sql += " AND l.callee_number=" + literal(normalizePhPhoneNumber(callee));
     if (!call.empty())
         sql += " AND l.call_id=" + literal(call);
+    if (!customerType.empty())
+        sql += " AND l.customer_type=" + literal(customerType);
+    if (!classificationStatus.empty())
+        sql += " AND l.classification_status=" + literal(classificationStatus);
     auto result = Json::array();
     for (const auto &row : rows(sql + " ORDER BY l.created_at DESC,l.call_id LIMIT " + std::to_string(limit) +
                                 " OFFSET " + std::to_string(offset))) {

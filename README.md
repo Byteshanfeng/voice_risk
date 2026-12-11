@@ -16,9 +16,12 @@ ctest --test-dir build --output-on-failure
 
 `offline-worker` 和 `batch` 使用 `LABEL_WORKERS` 个标签线程（默认 4，范围 1–32）；设为 1 时保持同步处理。ASR 串行运行，标签队列容量为线程数的两倍，最多同时持有 `3 * LABEL_WORKERS + 1` 条任务（队列、消费者和正在准备的录音）。每个标签线程独立持有数据库连接和 CURL 句柄。收到 SIGINT/SIGTERM 后停止领取新任务，完成已领取/已准备的任务并退出；任务在排队和打标签期间持续续租。批处理仍按文件名顺序输出 JSON。
 
-三项评分的权重、情绪映射、合规风险校准和 LLM 融合权重由 `configs/scoring_weights.json` 提供，可用 `SCORING_WEIGHTS_PATH` 指定其他文件。配置首次打分时加载；修改文件后重启进程，或在代码中调用 `loadScoringWeights(path, true)` 原子重载。相对路径依次从工作目录、可执行文件目录、可执行文件上级目录和编译时仓库目录查找；BSP 红线规则也共用此路径解析。文件缺失或格式无效时使用内置默认权重，格式无效会输出警告；缺省的配置项保留默认值。
+录音通过本地目录或远程 OSS/S3 接入后，先经 Whisper Medium 离线转写并将分段原文沉淀至 MySQL `call_transcripts` 表；随后不再经过旧规则引擎或规则融合层，统一直接调用 LLM 大模型输出完整结构化标签并落库至 `call_labels` 表（空转写或纯静音/噪声直接输出 `unavailable` 状态，不消耗模型调用）。
 
-评分使用客户参与比例、承诺和付款要素、证据密度、拒绝/困难/犹豫及情绪等信号的加权和，通过 `x / (1 + x)` 平滑保留差异。确认 PTP 的置信度和意愿分分别映射到配置的 `confirmed_min` 以上区间（默认 `0.72`、`0.75`），不直接赋固定高分。未核实联系按 `unverified_contact_scale` 衰减；无本人交互的无人/第三方联系两项分数为零。风险中的借款人意愿缺口仅对有效联系生效，合规和敌意信号仍可提高无效联系风险。内部特征不写入数据库，输出仍为原有 15 项核心标签。
+核心输出包含：
+- **客户类型与关键词分组**：`customer_type`（`lending` / `gaming` / `both` / `other` / `unknown`）、`customer_type_confidence`、`customer_type_reason`，以及 `user_type`（`is_lending_user`、`is_gaming_user`、`classification_status`、借贷 4 组 `L01`–`L04` 与游戏 2 组 `G01`–`G02` 命中词与原文证据）。
+- **通话完整标签**：`contact`（有效触达、联系类型、身份核验）、`ptp`（还款承诺、金额、日期、渠道）、`willingness`（意愿分与证据）、`risk`（情绪、趋势、风险分、合规违规与证据）。
+- **查询过滤**：`GET /api/v1/calls` 支持 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 组合筛选。
 
 ## 结构化日志与可观测性
 
@@ -111,7 +114,7 @@ docker compose logs --tail=50 worker
 
 多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
 
-启用大模型时配置 `ENABLE_LLM=1`、`DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。本地配置默认通过 Magpie 网关 `http://127.0.0.1:3425/v1` 使用 `workbuddy-ai/hy4flash-free`，需要网关正在运行且密钥允许该模型；超时为 180 秒，输出上限为 16,384 tokens。修改 `.env` 后需重新启动常驻进程，新启动的命令会读取新配置。有效借款人、第三方及至少两段实质性客户发言的身份不明通话均调用模型，调用失败时采用规则结果。融合权重由 `configs/scoring_weights.json` 按字段配置（默认模型 0.70）。`llm_used` 表示该版标签是否采用了模型结果。
+统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 2048 tokens、可重试错误自动重试 2 次；若最终调用失败或返回 JSON 不符合 Schema，任务将报错进入重试队列，不会静默写入伪造标签。`llm_used` 表示该版标签是否调用了大模型（仅空/纯静音转写为 `false`）。
 
 ```sh
 ./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"
