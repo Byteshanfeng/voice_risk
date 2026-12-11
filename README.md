@@ -114,7 +114,7 @@ docker compose logs --tail=50 worker
 
 多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
 
-统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 2048 tokens、可重试错误自动重试 2 次；若最终调用失败或返回 JSON 不符合 Schema，任务将报错进入重试队列，不会静默写入伪造标签。`llm_used` 表示该版标签是否调用了大模型（仅空/纯静音转写为 `false`）。
+统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 2048 tokens、可重试错误自动重试 2 次；若最终调用失败或返回 JSON 不符合 Schema，任务将报错进入重试队列，不会静默写入伪造标签。
 
 ```sh
 ./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"

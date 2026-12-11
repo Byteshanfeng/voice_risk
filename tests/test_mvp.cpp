@@ -142,26 +142,26 @@ void pureLlmPipeline() {
               emptyRes.at("user_type").at("classification_status") == "unavailable" &&
               emptyRes.at("user_type").at("is_lending_user").is_null() &&
               emptyRes.at("user_type").at("is_gaming_user").is_null() &&
-              emptyRes.at("llm_used") == false && calls == 0,
+              !emptyRes.contains("llm_used") && calls == 0,
           "noise-only transcript returns unavailable without LLM call");
 
     // 2. Lending call goes directly to LLM
     auto lendRes = labelTranscript(sampleTranscript("lend-1", "Overdue bill due date today, pay via GCash"));
-    check(lendRes.at("llm_used") == true && lendRes.at("customer_type") == "lending" &&
+    check(!lendRes.contains("llm_used") && lendRes.at("customer_type") == "lending" &&
               lendRes.at("user_type").at("is_lending_user") == true &&
               lendRes.at("user_type").at("is_gaming_user") == false && calls == 1,
           "lending call labeled by LLM");
 
     // 3. Gaming call goes directly to LLM
     auto gameRes = labelTranscript(sampleTranscript("game-1", "Welcome to online casino player account free spins"));
-    check(gameRes.at("llm_used") == true && gameRes.at("customer_type") == "gaming" &&
+    check(!gameRes.contains("llm_used") && gameRes.at("customer_type") == "gaming" &&
               gameRes.at("user_type").at("is_lending_user") == false &&
               gameRes.at("user_type").at("is_gaming_user") == true && calls == 2,
           "gaming call labeled by LLM");
 
     // 4. Dual-hit call (both lending L04 + gaming G01/G02)
     auto bothRes = labelTranscript(sampleTranscript("both-1", "Our online casino supports GCash cash in"));
-    check(bothRes.at("llm_used") == true && bothRes.at("customer_type") == "both" &&
+    check(!bothRes.contains("llm_used") && bothRes.at("customer_type") == "both" &&
               bothRes.at("user_type").at("is_lending_user") == true &&
               bothRes.at("user_type").at("is_gaming_user") == true && calls == 3,
           "both-type call labeled by LLM");
@@ -304,7 +304,7 @@ void integration() {
     check(store.enqueue(rec) && !store.enqueue(rec), "idempotent queue");
 
     auto first = relabel(store, f.call, t.id);
-    check(first["result_version"] == 1 && first["llm_used"] == true &&
+    check(first["result_version"] == 1 && !first.contains("llm_used") &&
               first["customer_type"] == "lending" &&
               first["user_type"]["is_lending_user"] == true &&
               first["user_type"]["is_gaming_user"] == false &&

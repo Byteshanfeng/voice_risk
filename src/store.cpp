@@ -145,13 +145,13 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
             addColumnIfMissing(table, "id", "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE FIRST");
         // Upgrade call_labels with pure-LLM customer_type and user_type columns.
         for (const auto& [column, definition] : {
-                 std::pair{"customer_type", "VARCHAR(32) NULL AFTER llm_used"},
-                 std::pair{"customer_type_confidence", "DECIMAL(5,2) NULL AFTER customer_type"},
-                 std::pair{"is_lending_user", "TINYINT(1) NULL AFTER customer_type_confidence"},
-                 std::pair{"is_gaming_user", "TINYINT(1) NULL AFTER is_lending_user"},
-                 std::pair{"classification_status", "VARCHAR(32) NULL AFTER is_gaming_user"},
-                 std::pair{"matched_groups", "JSON NULL AFTER classification_status"},
-                 std::pair{"matched_keywords", "JSON NULL AFTER matched_groups"}}) {
+                 std::pair{"customer_type", "VARCHAR(32) NULL"},
+                 std::pair{"customer_type_confidence", "DECIMAL(5,2) NULL"},
+                 std::pair{"is_lending_user", "TINYINT(1) NULL"},
+                 std::pair{"is_gaming_user", "TINYINT(1) NULL"},
+                 std::pair{"classification_status", "VARCHAR(32) NULL"},
+                 std::pair{"matched_groups", "JSON NULL"},
+                 std::pair{"matched_keywords", "JSON NULL"}}) {
             addColumnIfMissing("call_labels", column, definition);
         }
         auto addIndexIfMissing = [&](const std::string& table, const std::string& indexName,
@@ -278,7 +278,6 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                   {"transcript_id", t.id},
                   {"caller_number", caller},
                   {"callee_number", callee},
-                  {"llm_used", predictions.at("llm_used")},
                   {"customer_type", predictions.at("customer_type")},
                   {"customer_type_confidence", predictions.at("customer_type_confidence")},
                   {"customer_type_reason", predictions.at("customer_type_reason")},
@@ -334,10 +333,10 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                 rows("SELECT COALESCE(MAX(result_version),0) FROM call_labels WHERE call_id=" + literal(call));
             label["result_version"] = std::stoull(versions.at(0).at(0)) + 1;
             execute("INSERT INTO "
-                    "call_labels(call_id,result_version,caller_number,callee_number,transcript_id,llm_used" +
+                    "call_labels(call_id,result_version,caller_number,callee_number,transcript_id" +
                     columns + ",result_data,created_by) VALUES(" + literal(call) + "," + label["result_version"].dump() +
-                    "," + literal(caller) + "," + literal(callee) + "," + literal(t.id) + "," +
-                    sqlValue(label.at("llm_used")) + values + "," + literal(label.dump()) + ",'voice_risk_mvp')");
+                    "," + literal(caller) + "," + literal(callee) + "," + literal(t.id) +
+                    values + "," + literal(label.dump()) + ",'voice_risk_mvp')");
             tx.commit();
             return label;
         } catch (const SqlError &e) {

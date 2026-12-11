@@ -134,7 +134,6 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
     }
 
     Json out;
-    bool llmUsed = false;
     int64_t llmMs = 0;
     if (!hasUsableText) {
         out = unavailableLabels(call.segments.empty() ? "empty_transcript" : "noise_only");
@@ -142,15 +141,12 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
         const auto llmStart = LogClock::now();
         out = normalizeScores(inferWithLlm(call));
         llmMs = timings.llmMs = elapsedMs(llmStart);
-        llmUsed = true;
     }
-    out["llm_used"] = llmUsed;
     LOG_INFO_KV("pipeline", "labeling completed",
                 {{"stage", "label"},
                  {"outcome", "success"},
                  {"llm_ms", llmMs},
                  {"labels_ms", elapsedMs(stage.start)},
-                 {"llm_used", llmUsed},
                  {"customer_type", out["customer_type"]},
                  {"classification_status", out["user_type"]["classification_status"]}});
     return out;
@@ -185,7 +181,6 @@ Json relabel(Store &store, const std::string &call, const std::string &id) {
                  {"db_save_ms", elapsedMs(saveStart)},
                  {"total_ms", elapsedMs(stage.start)},
                  {"llm_ms", timings.llmMs},
-                 {"llm_used", labels["llm_used"]},
                  {"customer_type", labels["customer_type"]},
                  {"classification_status", labels["user_type"]["classification_status"]}});
     return result;
@@ -305,7 +300,6 @@ Json finishRecording(Store &store, const PreparedRecording &prepared, const Task
                  {"asr_ms", prepared.asrMs},
                  {"labels_ms", labelsMs},
                  {"llm_ms", timings.llmMs},
-                 {"llm_used", labels["llm_used"]},
                  {"customer_type", labels["customer_type"]},
                  {"classification_status", labels["user_type"]["classification_status"]}});
     return result;

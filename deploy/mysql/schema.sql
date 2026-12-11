@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS call_labels (
     caller_number VARCHAR(128) NOT NULL DEFAULT '',
     callee_number VARCHAR(128) NOT NULL DEFAULT '',
     transcript_id CHAR(64) NOT NULL,
-    llm_used TINYINT(1) NOT NULL DEFAULT 0,
     customer_type VARCHAR(32) NULL,
     customer_type_confidence DECIMAL(5,2) NULL,
     is_lending_user TINYINT(1) NULL,
