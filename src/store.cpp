@@ -280,7 +280,6 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                   {"callee_number", callee},
                   {"customer_type", predictions.at("customer_type")},
                   {"customer_type_confidence", predictions.at("customer_type_confidence")},
-                  {"customer_type_reason", predictions.at("customer_type_reason")},
                   {"user_type", predictions.at("user_type")}};
 
     Json matchedGroups = Json::array();

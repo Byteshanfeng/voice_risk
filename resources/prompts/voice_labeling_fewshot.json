@@ -6,7 +6,6 @@
     "expected_output": {
       "customer_type": "lending",
       "customer_type_confidence": 0.96,
-      "customer_type_reason": "通话明确涉及逾期账单、到期日及通过GCash还款，命中借贷组L01、L03、L04。",
       "user_type": {
         "is_lending_user": true,
         "is_gaming_user": false,
@@ -49,7 +48,6 @@
     "expected_output": {
       "customer_type": "gaming",
       "customer_type_confidence": 0.95,
-      "customer_type_reason": "通话涉及在线赌场、玩家账户、用户名、充值、返现、免费试玩及升级代理，命中游戏组G01、G02。",
       "user_type": {
         "is_lending_user": false,
         "is_gaming_user": true,
@@ -86,7 +84,6 @@
     "expected_output": {
       "customer_type": "both",
       "customer_type_confidence": 0.92,
-      "customer_type_reason": "同时命中游戏类关键词（在线赌场、玩家、充值、提现）与借贷支付渠道组L04（GCash）。",
       "user_type": {
         "is_lending_user": true,
         "is_gaming_user": true,
@@ -129,7 +126,6 @@
     "expected_output": {
       "customer_type": "unknown",
       "customer_type_confidence": 0.95,
-      "customer_type_reason": "运营商无法接通提示音，无借贷或游戏相关线索。",
       "user_type": {
         "is_lending_user": false,
         "is_gaming_user": false,

@@ -42,4 +42,3 @@ Classification mapping:
   - "other" when classification_status="no_match" and there is clear human/business content unrelated to lending or gaming
   - "unknown" when the transcript is voicemail/silence/carrier announcement or too fragmented to determine customer type
 - customer_type_confidence: continuous 0.00-1.00 calibrated to evidence clarity.
-- customer_type_reason: concise Chinese summary of why this customer_type was chosen.

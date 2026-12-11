@@ -6,7 +6,6 @@
   "required": [
     "customer_type",
     "customer_type_confidence",
-    "customer_type_reason",
     "user_type"
   ],
   "properties": {
@@ -18,9 +17,6 @@
       "type": "number",
       "minimum": 0.0,
       "maximum": 1.0
-    },
-    "customer_type_reason": {
-      "type": "string"
     },
     "user_type": {
       "type": "object",

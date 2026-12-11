@@ -237,10 +237,10 @@ nlohmann::json unavailableLabels(const std::string& reason) {
             {"evidence", nlohmann::json::array()},
         };
     };
+    (void)reason;
     return {
         {"customer_type", "unknown"},
         {"customer_type_confidence", 0.0},
-        {"customer_type_reason", reason == "noise_only" ? "转写仅含静音或噪声，无可用文本" : "转写内容为空，无法判断客户类型"},
         {"user_type", {
             {"is_lending_user", nullptr},
             {"is_gaming_user", nullptr},
@@ -323,8 +323,6 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
         !kCustomerTypes.count(j["customer_type"].get<std::string>()))
         return "invalid customer_type";
     if (auto e = checkScore(j, "customer_type_confidence"); !e.empty()) return e;
-    if (!j.contains("customer_type_reason") || !j["customer_type_reason"].is_string())
-        return "customer_type_reason must be string";
 
     // user_type
     if (!j.contains("user_type") || !j["user_type"].is_object())
@@ -390,7 +388,6 @@ static std::string compactSchemaContract() {
 {
   "customer_type": "lending"|"gaming"|"both"|"other"|"unknown",
   "customer_type_confidence": 0.00-1.00,
-  "customer_type_reason": "concise Chinese reason",
   "user_type": {
     "is_lending_user": bool,
     "is_gaming_user": bool,

@@ -19,7 +19,7 @@ ctest --test-dir build --output-on-failure
 录音通过本地目录或远程 OSS/S3 接入后，先经 Whisper Medium 离线转写并将分段原文沉淀至 MySQL `call_transcripts` 表；随后不再经过旧规则引擎或规则融合层，统一直接调用 LLM 大模型输出完整结构化标签并落库至 `call_labels` 表（空转写或纯静音/噪声直接输出 `unavailable` 状态，不消耗模型调用）。
 
 核心输出仅聚焦用户类型与 6 组关键词标签：
-- **客户类型**：`customer_type`（`lending` / `gaming` / `both` / `other` / `unknown`）、`customer_type_confidence`、`customer_type_reason`。
+- **客户类型**：`customer_type`（`lending` / `gaming` / `both` / `other` / `unknown`）、`customer_type_confidence`。
 - **借贷 / 游戏用户判断（`user_type`）**：`is_lending_user`、`is_gaming_user`、`classification_status`，以及借贷 4 组（`L01`–`L04`）与游戏 2 组（`G01`–`G02`）的命中状态、命中标准关键词与原文证据。
 - **查询过滤**：`GET /api/v1/calls` 支持 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 组合筛选。
 
