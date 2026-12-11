@@ -16,6 +16,12 @@ using namespace rule_engine_internal;
 static bool isEligibleCustomerPtpSegment(const Segment& seg);
 static bool isLikelyAgentBillingStatement(const std::string& text);
 
+static bool incompletePaymentAssent(const std::string& text) {
+    static const std::regex unfinished(
+        R"(^[ ,.!]*(?:yes|oo|opo|okay|sige)[ ,.]+(?:kasi|because|dahil)(?:[ ,]+(?:na|nga|po))?[ .,!-]*$)");
+    return std::regex_match(text, unfinished);
+}
+
 static bool isPaymentPromptLike(const Segment& seg) {
     const auto& text = seg.normalized_text;
     if (seg.speaker_role == "customer") {
@@ -168,6 +174,8 @@ static bool isEligibleCustomerPtpSegment(const Segment& seg) {
     if (seg.speaker_role != "customer")
         return false;
     if (seg.raw_text.empty())
+        return false;
+    if (incompletePaymentAssent(seg.normalized_text))
         return false;
     if (automatedPaymentBroadcastCues().hasAnyWholeWord(seg.normalized_text) ||
         automatedPaymentBroadcastCues().hasAnyWholeWord(toLowerAsciiSafe(seg.raw_text)))
@@ -328,7 +336,7 @@ static std::vector<std::string> paymentIntentEvidence(const std::vector<Segment>
     std::vector<std::string> evidence;
     for (size_t i = 0; i < segments.size(); ++i) {
         const auto& s = segments[i];
-        if (s.speaker_role != "customer" || !isWillingnessEligibleCustomerSegment(s) ||
+        if (!isEligibleCustomerPtpSegment(s) || !isWillingnessEligibleCustomerSegment(s) ||
             isClosingAcknowledgment(s.normalized_text)) continue;
         const auto& text = s.normalized_text;
         const bool answersPrompt = i && segments[i-1].speaker_role == "agent" &&
@@ -756,6 +764,38 @@ static std::optional<std::string> proposedPaymentDate(const std::vector<Segment>
     return date;
 }
 
+// An anaphoric question can finish a dated offer after explaining its terms.
+// Stop at another speaker or question and take the date from the payment
+// clause itself, not the due date or the timing of a promotion.
+static std::optional<std::string> referencedOfferDate(const std::vector<Segment>& turns, size_t i) {
+    static const std::regex reference(
+        R"(\b(?:kaya (?:niyo|nyo|ninyo|mo) (?:bang|ba) (?:ayusin|asikasuhin) (?:ang|yung) (?:bayad|pay|payment) na (?:yun|iyon|yan|that)|can you (?:make|arrange|handle) that payment)\b)");
+    if (!std::regex_search(turns[i].normalized_text, reference)) return std::nullopt;
+    static const std::regex datedPayment(
+        R"(\b(?:mabayaran|bayaran|magbayad|makabayad|pay|settle)\b[^.!?;,]{0,28}\b(?:today|ngayon|tomorrow|bukas)\b)");
+    for (size_t j = i; j > 0 && i - j < 4; --j) {
+        const auto& earlier = turns[j - 1];
+        if (earlier.speaker_role != "agent" || earlier.speaker_id != turns[i].speaker_id ||
+            turns[i].start_ms - earlier.end_ms > 15000 || isIdentityCheck(earlier))
+            break;
+        std::smatch clause;
+        if (std::regex_search(earlier.normalized_text, clause, datedPayment))
+            return extractDatePhrase(clause.str());
+        if (earlier.normalized_text.find('?') != std::string::npos) break;
+    }
+    return std::nullopt;
+}
+
+static bool isWeekdayMention(const std::optional<std::string>& date) {
+    return date && date->starts_with("next_") && *date != "next_week";
+}
+
+static bool isFocusedWeekdayAnswer(const std::string& text) {
+    static const std::regex answer(
+        R"(^[ ,.]*((?:ah|yes|oo|opo|sige|ito ay|it is)[ ,]+)*(?:(?:sa|on|by|this|next)[ ,]+)*(?:lunes|monday|martes|tuesday|miyerkules|wednesday|huwebes|thursday|biyernes|friday|sabado|saturday|linggo|sunday)(?:[ ,]+(?:na|lang|po|sir|ma'am|naman))*[ .,!]*$)");
+    return std::regex_match(text, answer);
+}
+
 // A bare ordinal is a payment date only in reply to a timing question. Resolve
 // it to the next valid occurrence using the Philippines call date.
 static std::optional<std::string> ordinalPaymentDate(const std::string& text, int64_t callTime) {
@@ -903,6 +943,7 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
         "bayaran ito", "itong bayaran", "ito mababayaran", "itong ma-settle", "aayusin mo ito"});
     static const auto uncertain = makeAC({"maybe", "perhaps", "siguro", "baka", "if i can", "if possible",
                                            "try", "may be", "try it", "will try", "try ko", "hindi sigurado", "not today"});
+    static const auto qualification = makeAC({"but", "pero", "kaso"});
 
     const auto& turns = nc.segments;
     // A confirmed clock time refines an earlier firm promise; it does not
@@ -965,11 +1006,13 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
     std::optional<std::string> proposedDate;
     std::optional<size_t> agreementQuestion;
     bool customerQuotedAmount = false;
+    bool customerSetPaymentDay = false;
     for (size_t i = firstEligible; i < turns.size(); ++i) {
         const auto& s = turns[i];
         if (timeClarifications[i]) continue;
         auto text = s.normalized_text;
         if (s.speaker_role == "agent") {
+            const auto referencedDate = referencedOfferDate(turns, i);
             const bool followsPrompt = paymentQuestion && i - *paymentQuestion <= 3 &&
                                        turns[i-1].speaker_role == "agent";
             const bool continuation = followsPrompt &&
@@ -980,9 +1023,9 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
                 paymentAssent.reset();
                 proposedDate.reset();
             } else if (!isPaymentRefusal(text) &&
-                       (asksForPayment(text) || paymentTiming.hasAnyWholeWord(text) || continuation)) {
+                       (asksForPayment(text) || paymentTiming.hasAnyWholeWord(text) || continuation || referencedDate)) {
                 paymentQuestion = i;
-                proposedDate = proposedPaymentDate(turns, i, firstEligible);
+                proposedDate = referencedDate ? referencedDate : proposedPaymentDate(turns, i, firstEligible);
             } else if (text.find('?') != std::string::npos) {
                 paymentQuestion.reset();
                 paymentAssent.reset();
@@ -1033,12 +1076,19 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
                 text.find('?') != std::string::npos) continue;
         }
         const bool agrees = assent.hasAnyWholeWord(text);
+        static const std::regex firmAssent(
+            R"(^[ ,.!]*(?:(?:ah|oh|ay)[ ,]+)?(?:(?:yes|oo|opo|sige|okay|ok|sir|ma'am|wen)[ ,.!]+)*(?:yes|oo|opo|sige|okay|ok|wen)[ ,.!]*$)");
+        const bool cleanAssent = agrees && std::regex_match(text, firmAssent);
         const bool confirmedAgain = answersQuestion && agrees && firstAcceptedOffer &&
                                     *firstAcceptedOffer != *paymentQuestion;
         if (answersQuestion && agrees && isShortAffirmativeEvidence(text) && !firstAcceptedOffer)
             firstAcceptedOffer = paymentQuestion;
         if (answersQuestion && agrees) paymentAssent = i;
-        auto date = paymentDatePhrase(text, s.raw_text,
+        static const std::regex dayFirst(
+            R"(^[ ,.]*((?:tomorrow|today|bukas|ngayon)(?:[ ,]+(?:na|lang|po|sir|ma'am|naman))*)[.!](?:\s|$))");
+        std::smatch openingDay;
+        const bool dayFirstReply = answersQuestion && std::regex_search(text, openingDay, dayFirst);
+        auto date = dayFirstReply ? extractDatePhrase(openingDay[1].str()) : paymentDatePhrase(text, s.raw_text,
             answersQuestion && !inferPaymentMethod(turns[*paymentQuestion].normalized_text));
         if (!date && answersQuestion) date = ordinalPaymentDate(text, nc.call_time);
         if ((date == "later" && (answersQuestion || hasWholeWordIn(text, "lunch"))) ||
@@ -1049,15 +1099,17 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
         const bool sameDayBankTrip = date == "today" && hasWholeWordIn(text, "pupunta ko sa banko") &&
                                      hasWholeWordIn(text, "hulog ko");
         const bool direct = firstPerson.hasAnyWholeWord(text) || sameDayBankTrip;
+        if (isWeekdayMention(date) && !direct && !isFocusedWeekdayAnswer(text)) date.reset();
         // An overdue bill identifies the debt, not the promised payment day.
         // An explicit unqualified promise immediately responding to a bill
         // stated due today can adopt that day, preserving the same-day exchange.
         if (direct && !date && dueToday && s.promise_strength == "strong" && !isNonExecutablePayment(text) &&
+            !qualification.hasAnyWholeWord(text) &&
             (!firstEligible || (answersQuestion && proposedDate == "today"))) date = "today";
         auto amount = agentAmount;
-        const bool dateAnswer = hasSpecificDeadline(date) &&
+        const bool dateAnswer = dayFirstReply || (hasSpecificDeadline(date) &&
                                 (wordCount(text) <= 12 || hasWholeWordIn(text, "pag-uwi")) &&
-                                !isDebtDueDateContext(text) && !hasWholeWordIn(text, "thank you for today");
+                                !isDebtDueDateContext(text) && !hasWholeWordIn(text, "thank you for today"));
         const bool dateReply = dateAnswer && paymentQuestion &&
                                (i - *paymentQuestion <= 4 || (paymentAssent && i - *paymentAssent <= 8));
         const bool acceptsProposal = answersQuestion && agrees && hasSpecificDeadline(proposedDate);
@@ -1131,6 +1183,10 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
             (direct || acknowledgedProposal || paymentAssurance.hasAnyWholeWord(text) ||
              (dateAnswer && !instructions.hasAnyWholeWord(text)));
         if (!amount && !customerAmount && !explicitBalance && !datedPaymentAnswer) continue;
+        // A bare acknowledgment of a different date after the customer has
+        // already supplied one is weaker than an explicit revision.
+        if (agreement && customerSetPaymentDay && usedProposedDate && !direct && cleanAssent &&
+            date != agreement->ptp_deadline) continue;
         // A later acknowledgment of the same terms cannot replace a more specific customer date.
         if (agreement && !dateAnswer && !direct &&
             (!acceptsProposal || agreementQuestion == paymentQuestion)) {
@@ -1159,6 +1215,7 @@ static std::optional<PtpLabel> interactivePromise(const NormalizedCall& nc) {
         p.evidence = {s.raw_text};
         if (context) p.evidence.push_back(context->raw_text);
         if (dueTerms && dueTerms != context) p.evidence.push_back(dueTerms->raw_text);
+        customerSetPaymentDay = dayFirstReply;
         agreement = std::move(p);
     }
     if (agreement) {
@@ -1403,6 +1460,8 @@ static PtpLabel detectPtpTerms(const NormalizedCall& nc) {
         auto d = paymentDatePhrase(s->normalized_text, s->raw_text);
         if (!d)
             continue;
+        if (isWeekdayMention(d) && !hasConcretePtpCue(s->normalized_text) &&
+            !isFocusedWeekdayAnswer(s->normalized_text)) continue;
         if (!isDebtDueDateContext(s->normalized_text) && betterPtpDeadline(d, customerCandidateDeadline)) {
             customerCandidateDeadline = d;
         }
@@ -1416,6 +1475,15 @@ static PtpLabel detectPtpTerms(const NormalizedCall& nc) {
         customerCommitmentDeadline
             ? customerCommitmentDeadline
             : (customerCandidateDeadline ? customerCandidateDeadline : conv.promised_payment_date);
+    if (!customerCommitmentDeadline && !customerCandidateDeadline &&
+        std::any_of(customerSegs.begin(), customerSegs.end(), [](const Segment* turn) {
+            return incompletePaymentAssent(turn->normalized_text);
+        })) effectiveDeadline.reset();
+    if (!customerCommitmentDeadline && !customerCandidateDeadline && isWeekdayMention(effectiveDeadline) &&
+        std::none_of(nc.segments.begin(), nc.segments.end(), [&](const Segment& turn) {
+            return turn.speaker_role == "agent" && asksForPayment(turn.normalized_text) &&
+                extractDatePhrase(turn.normalized_text) == effectiveDeadline;
+        })) effectiveDeadline.reset();
 
     bool deadlineSpec = hasSpecificDeadline(effectiveDeadline);
     auto customerPromisedAmount = extractCustomerPromisedAmount(ptpCustomerSegs, nc.segments);
