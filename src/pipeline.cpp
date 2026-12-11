@@ -98,12 +98,6 @@ void roundScoreField(Json &obj, const char *key) {
 
 Json normalizeScores(Json out) {
     roundScoreField(out, "customer_type_confidence");
-    roundScoreField(out["contact"], "contact_confidence");
-    roundScoreField(out["ptp"], "ptp_confidence");
-    if (out["ptp"]["ptp_amount"].is_number())
-        out["ptp"]["ptp_amount"] = hundredths(out["ptp"]["ptp_amount"].get<double>());
-    roundScoreField(out["willingness"], "willingness_score");
-    roundScoreField(out["risk"], "risk_score");
     return out;
 }
 
@@ -158,10 +152,7 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
                  {"labels_ms", elapsedMs(stage.start)},
                  {"llm_used", llmUsed},
                  {"customer_type", out["customer_type"]},
-                 {"classification_status", out["user_type"]["classification_status"]},
-                 {"contact_type", out["contact"]["contact_type"]},
-                 {"ptp_flag", out["ptp"]["ptp_flag"]},
-                 {"compliance_violation", out["risk"]["compliance_violation"]}});
+                 {"classification_status", out["user_type"]["classification_status"]}});
     return out;
 }
 
@@ -196,10 +187,7 @@ Json relabel(Store &store, const std::string &call, const std::string &id) {
                  {"llm_ms", timings.llmMs},
                  {"llm_used", labels["llm_used"]},
                  {"customer_type", labels["customer_type"]},
-                 {"classification_status", labels["user_type"]["classification_status"]},
-                 {"contact_type", labels["contact"]["contact_type"]},
-                 {"ptp_flag", labels["ptp"]["ptp_flag"]},
-                 {"compliance_violation", labels["risk"]["compliance_violation"]}});
+                 {"classification_status", labels["user_type"]["classification_status"]}});
     return result;
 }
 
@@ -319,10 +307,7 @@ Json finishRecording(Store &store, const PreparedRecording &prepared, const Task
                  {"llm_ms", timings.llmMs},
                  {"llm_used", labels["llm_used"]},
                  {"customer_type", labels["customer_type"]},
-                 {"classification_status", labels["user_type"]["classification_status"]},
-                 {"contact_type", labels["contact"]["contact_type"]},
-                 {"ptp_flag", labels["ptp"]["ptp_flag"]},
-                 {"compliance_violation", labels["risk"]["compliance_violation"]}});
+                 {"classification_status", labels["user_type"]["classification_status"]}});
     return result;
 }
 

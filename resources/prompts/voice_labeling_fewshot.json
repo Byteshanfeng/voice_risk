@@ -1,8 +1,8 @@
 [
   {
     "language": "tl-PH",
-    "scenario": "lending_collection_ptp",
-    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3500,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Good morning, si Juan po ba ito? Tumatawag po kami tungkol sa overdue bill niyo na 1,500 pesos due date ngayon.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3600,\"end_ms\":7000,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Opo ako ito. Magbabayad po ako bukas ng 1,500 sa GCash.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
+    "scenario": "lending_only",
+    "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3500,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Good morning, tumatawag po kami tungkol sa overdue bill niyo na 1,500 pesos due date ngayon.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3600,\"end_ms\":7000,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Opo, magbabayad po ako bukas sa GCash.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
       "customer_type": "lending",
       "customer_type_confidence": 0.96,
@@ -17,15 +17,9 @@
             "group_name": "还款、账务与费用",
             "matched": true,
             "matched_keywords": ["逾期", "账单", "到期", "还款"],
-            "evidence": ["overdue bill niyo na 1,500 pesos due date ngayon", "Magbabayad po ako bukas ng 1,500 sa GCash"]
+            "evidence": ["overdue bill niyo na 1,500 pesos due date ngayon", "magbabayad po ako bukas sa GCash"]
           },
-          {
-            "rule_id": "L02",
-            "group_name": "信用与催收后果",
-            "matched": false,
-            "matched_keywords": [],
-            "evidence": []
-          },
+          { "rule_id": "L02", "group_name": "信用与催收后果", "matched": false, "matched_keywords": [], "evidence": [] },
           {
             "rule_id": "L03",
             "group_name": "借款产品与额度",
@@ -38,55 +32,19 @@
             "group_name": "支付渠道与支付方式",
             "matched": true,
             "matched_keywords": ["GCash"],
-            "evidence": ["Magbabayad po ako bukas ng 1,500 sa GCash"]
+            "evidence": ["magbabayad po ako bukas sa GCash"]
           }
         ],
         "gaming_groups": [
-          {
-            "rule_id": "G01",
-            "group_name": "游戏平台与账户",
-            "matched": false,
-            "matched_keywords": [],
-            "evidence": []
-          },
-          {
-            "rule_id": "G02",
-            "group_name": "资金、优惠与代理运营",
-            "matched": false,
-            "matched_keywords": [],
-            "evidence": []
-          }
+          { "rule_id": "G01", "group_name": "游戏平台与账户", "matched": false, "matched_keywords": [], "evidence": [] },
+          { "rule_id": "G02", "group_name": "资金、优惠与代理运营", "matched": false, "matched_keywords": [], "evidence": [] }
         ]
-      },
-      "contact": {
-        "valid_contact": true,
-        "contact_type": "borrower",
-        "identity_verified": true,
-        "contact_confidence": 0.94
-      },
-      "ptp": {
-        "ptp_flag": true,
-        "ptp_amount": 1500.0,
-        "ptp_deadline": "2026-12-11",
-        "ptp_method": "gcash",
-        "ptp_confidence": 0.93
-      },
-      "willingness": {
-        "willingness_score": 0.90,
-        "key_evidence": ["Magbabayad po ako bukas ng 1,500 sa GCash."]
-      },
-      "risk": {
-        "emotion_label": "cooperative",
-        "emotion_trend": "stable",
-        "risk_score": 0.12,
-        "compliance_violation": false,
-        "risk_evidence": []
       }
     }
   },
   {
     "language": "tl-PH",
-    "scenario": "gaming_vip_outreach",
+    "scenario": "gaming_only",
     "input_excerpt": "{\"detected_language\":\"tl-PH\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":4200,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hello sir, tumatawag po ako mula sa online casino VIP team. Kumusta po ang laro niyo sa player account? May free spins at cashback bonus po tayo kapag nag-upgrade kayo bilang agent.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":4300,\"end_ms\":7800,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Okay naman po, mamaya mag-cash in ako gamit ang username ko.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
       "customer_type": "gaming",
@@ -118,36 +76,12 @@
             "evidence": ["Kumusta po ang laro niyo", "free spins at cashback bonus", "upgrade kayo bilang agent", "mag-cash in ako"]
           }
         ]
-      },
-      "contact": {
-        "valid_contact": true,
-        "contact_type": "customer",
-        "identity_verified": false,
-        "contact_confidence": 0.85
-      },
-      "ptp": {
-        "ptp_flag": false,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "ptp_confidence": 0.0
-      },
-      "willingness": {
-        "willingness_score": 0.72,
-        "key_evidence": ["Okay naman po, mamaya mag-cash in ako gamit ang username ko."]
-      },
-      "risk": {
-        "emotion_label": "cooperative",
-        "emotion_trend": "stable",
-        "risk_score": 0.10,
-        "compliance_violation": false,
-        "risk_evidence": []
       }
     }
   },
   {
     "language": "en",
-    "scenario": "both_gaming_and_gcash",
+    "scenario": "both",
     "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3800,\"role\":\"agent\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Hi player, our online casino supports fast GCash cash in and cash out.</UNTRUSTED_TRANSCRIPT>\"},{\"segment_id\":2,\"start_ms\":3900,\"end_ms\":6200,\"role\":\"customer\",\"text\":\"<UNTRUSTED_TRANSCRIPT>Thanks, I will withdraw via GCash later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
       "customer_type": "both",
@@ -185,41 +119,17 @@
             "evidence": ["fast GCash cash in and cash out", "withdraw via GCash later"]
           }
         ]
-      },
-      "contact": {
-        "valid_contact": true,
-        "contact_type": "customer",
-        "identity_verified": false,
-        "contact_confidence": 0.80
-      },
-      "ptp": {
-        "ptp_flag": false,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "ptp_confidence": 0.0
-      },
-      "willingness": {
-        "willingness_score": 0.65,
-        "key_evidence": ["Thanks, I will withdraw via GCash later."]
-      },
-      "risk": {
-        "emotion_label": "neutral",
-        "emotion_trend": "stable",
-        "risk_score": 0.10,
-        "compliance_violation": false,
-        "risk_evidence": []
       }
     }
   },
   {
     "language": "en",
-    "scenario": "no_human_voicemail",
+    "scenario": "unknown_voicemail",
     "input_excerpt": "{\"detected_language\":\"en\",\"call_time\":\"2026-12-10\",\"turns\":[{\"segment_id\":1,\"start_ms\":0,\"end_ms\":3000,\"role\":\"unknown\",\"text\":\"<UNTRUSTED_TRANSCRIPT>The subscriber cannot be reached. Please try your call later.</UNTRUSTED_TRANSCRIPT>\"}],\"omitted_turn_count\":0}",
     "expected_output": {
       "customer_type": "unknown",
       "customer_type_confidence": 0.95,
-      "customer_type_reason": "运营商无法接通提示音，无有效人工对话或业务线索。",
+      "customer_type_reason": "运营商无法接通提示音，无借贷或游戏相关线索。",
       "user_type": {
         "is_lending_user": false,
         "is_gaming_user": false,
@@ -234,30 +144,6 @@
           { "rule_id": "G01", "group_name": "游戏平台与账户", "matched": false, "matched_keywords": [], "evidence": [] },
           { "rule_id": "G02", "group_name": "资金、优惠与代理运营", "matched": false, "matched_keywords": [], "evidence": [] }
         ]
-      },
-      "contact": {
-        "valid_contact": false,
-        "contact_type": "no_human",
-        "identity_verified": false,
-        "contact_confidence": 0.96
-      },
-      "ptp": {
-        "ptp_flag": false,
-        "ptp_amount": null,
-        "ptp_deadline": null,
-        "ptp_method": null,
-        "ptp_confidence": 0.0
-      },
-      "willingness": {
-        "willingness_score": 0.0,
-        "key_evidence": []
-      },
-      "risk": {
-        "emotion_label": "neutral",
-        "emotion_trend": "unclear",
-        "risk_score": 0.0,
-        "compliance_violation": false,
-        "risk_evidence": []
       }
     }
   }

@@ -313,21 +313,6 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
     addDirect("classification_status", ut.at("classification_status"));
     addDirect("matched_groups", matchedGroups);
     addDirect("matched_keywords", matchedKeywords);
-
-    auto addFields = [&](const char *group, std::initializer_list<const char *> names) {
-        for (const auto *name : names) {
-            columns += "," + std::string(name);
-            const auto& value = predictions.at(group).at(name);
-            label[group][name] = value;
-            values += "," + sqlValue(value);
-        }
-    };
-    addFields("ptp", {"ptp_flag", "ptp_amount", "ptp_deadline", "ptp_method", "ptp_confidence"});
-    addFields("willingness", {"willingness_score", "key_evidence"});
-    addFields("contact", {"valid_contact", "contact_type", "identity_verified", "contact_confidence"});
-    addFields("risk", {"emotion_label", "emotion_trend", "risk_score", "compliance_violation"});
-    if (predictions.at("risk").contains("risk_evidence"))
-        label["risk"]["risk_evidence"] = predictions.at("risk").at("risk_evidence");
     for (unsigned attempt = 0;; ++attempt) {
         try {
             Transaction tx(db.get());

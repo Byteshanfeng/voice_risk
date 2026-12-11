@@ -256,30 +256,6 @@ nlohmann::json unavailableLabels(const std::string& reason) {
                 emptyGroup("G02", "资金、优惠与代理运营"),
             })},
         }},
-        {"contact", {
-            {"valid_contact", false},
-            {"contact_type", "no_human"},
-            {"identity_verified", false},
-            {"contact_confidence", 0.0},
-        }},
-        {"ptp", {
-            {"ptp_flag", false},
-            {"ptp_amount", nullptr},
-            {"ptp_deadline", nullptr},
-            {"ptp_method", nullptr},
-            {"ptp_confidence", 0.0},
-        }},
-        {"willingness", {
-            {"willingness_score", 0.0},
-            {"key_evidence", nlohmann::json::array()},
-        }},
-        {"risk", {
-            {"emotion_label", "neutral"},
-            {"emotion_trend", "unclear"},
-            {"risk_score", 0.0},
-            {"compliance_violation", false},
-            {"risk_evidence", nlohmann::json::array()},
-        }},
     };
 }
 
@@ -390,66 +366,6 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
             return "classification_status inconsistent with is_lending_user/is_gaming_user";
     }
 
-    // contact
-    if (!j.contains("contact") || !j["contact"].is_object())
-        return "missing contact object";
-    const auto& c = j["contact"];
-    if (!c.contains("valid_contact") || !c["valid_contact"].is_boolean())
-        return "contact.valid_contact must be boolean";
-    static const std::set<std::string> kContactTypes = {"borrower", "customer", "third_party", "no_human", "unclear"};
-    if (!c.contains("contact_type") || !c["contact_type"].is_string() ||
-        !kContactTypes.count(c["contact_type"].get<std::string>()))
-        return "invalid contact.contact_type";
-    if (!c.contains("identity_verified") || !c["identity_verified"].is_boolean())
-        return "contact.identity_verified must be boolean";
-    if (auto e = checkScore(c, "contact_confidence"); !e.empty()) return "contact." + e;
-
-    // ptp
-    if (!j.contains("ptp") || !j["ptp"].is_object())
-        return "missing ptp object";
-    const auto& p = j["ptp"];
-    if (!p.contains("ptp_flag") || !p["ptp_flag"].is_boolean())
-        return "ptp.ptp_flag must be boolean";
-    if (!p.contains("ptp_amount") || (!p["ptp_amount"].is_null() && !p["ptp_amount"].is_number()))
-        return "ptp.ptp_amount must be number or null";
-    if (p["ptp_amount"].is_number() && (!std::isfinite(p["ptp_amount"].get<double>()) || p["ptp_amount"].get<double>() < 0.0))
-        return "ptp.ptp_amount must be non-negative finite number";
-    if (!p.contains("ptp_deadline") || (!p["ptp_deadline"].is_null() && !p["ptp_deadline"].is_string()))
-        return "ptp.ptp_deadline must be string or null";
-    if (!p.contains("ptp_method") || (!p["ptp_method"].is_null() && !p["ptp_method"].is_string()))
-        return "ptp.ptp_method must be string or null";
-    if (auto e = checkScore(p, "ptp_confidence"); !e.empty()) return "ptp." + e;
-
-    // willingness
-    if (!j.contains("willingness") || !j["willingness"].is_object())
-        return "missing willingness object";
-    const auto& w = j["willingness"];
-    if (auto e = checkScore(w, "willingness_score"); !e.empty()) return "willingness." + e;
-    if (!w.contains("key_evidence"))
-        return "missing willingness.key_evidence";
-    if (auto e = validateStringArray(w["key_evidence"], "willingness.key_evidence", 10); !e.empty())
-        return e;
-
-    // risk
-    if (!j.contains("risk") || !j["risk"].is_object())
-        return "missing risk object";
-    const auto& r = j["risk"];
-    static const std::set<std::string> kEmotions = {"neutral", "cooperative", "anxious", "frustrated", "angry", "distressed"};
-    if (!r.contains("emotion_label") || !r["emotion_label"].is_string() ||
-        !kEmotions.count(r["emotion_label"].get<std::string>()))
-        return "invalid risk.emotion_label";
-    static const std::set<std::string> kTrends = {"improving", "stable", "escalating", "unclear"};
-    if (!r.contains("emotion_trend") || !r["emotion_trend"].is_string() ||
-        !kTrends.count(r["emotion_trend"].get<std::string>()))
-        return "invalid risk.emotion_trend";
-    if (auto e = checkScore(r, "risk_score"); !e.empty()) return "risk." + e;
-    if (!r.contains("compliance_violation") || !r["compliance_violation"].is_boolean())
-        return "risk.compliance_violation must be boolean";
-    if (!r.contains("risk_evidence"))
-        return "missing risk.risk_evidence";
-    if (auto e = validateStringArray(r["risk_evidence"], "risk.risk_evidence", 10); !e.empty())
-        return e;
-
     return "";
 }
 
@@ -489,11 +405,7 @@ static std::string compactSchemaContract() {
       {"rule_id":"G01","group_name":"游戏平台与账户","matched":bool,"matched_keywords":[...],"evidence":[...]},
       {"rule_id":"G02","group_name":"资金、优惠与代理运营","matched":bool,"matched_keywords":[...],"evidence":[...]}
     ]
-  },
-  "contact": {"valid_contact":bool,"contact_type":"borrower"|"customer"|"third_party"|"no_human"|"unclear","identity_verified":bool,"contact_confidence":0.00-1.00},
-  "ptp": {"ptp_flag":bool,"ptp_amount":number|null,"ptp_deadline":"YYYY-MM-DD"|null,"ptp_method":string|null,"ptp_confidence":0.00-1.00},
-  "willingness": {"willingness_score":0.00-1.00,"key_evidence":[...]},
-  "risk": {"emotion_label":"neutral"|"cooperative"|"anxious"|"frustrated"|"angry"|"distressed","emotion_trend":"improving"|"stable"|"escalating"|"unclear","risk_score":0.00-1.00,"compliance_violation":bool,"risk_evidence":[...]}
+  }
 }
 Keep evidence arrays to at most 5 short verbatim excerpts without delimiter tags. Ensure is_lending_user equals ANY(L01..L04 matched), is_gaming_user equals ANY(G01..G02 matched), and classification_status matches both booleans.)";
 }
