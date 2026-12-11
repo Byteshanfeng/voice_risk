@@ -2832,5 +2832,61 @@ int main() {
     auto invalid = labelTranscript(invalidData);
     check(!invalid["contact"]["valid_contact"] && invalid["contact"]["contact_type"] == "unclear",
           "invalid contact cannot serialize as borrower");
+
+    auto opening = fuseRuleOnly(labelCall(dialogue({
+        {"unknown", "Magandang umaga po."}, {"unknown", "This is Alex from the collections office."},
+        {"unknown", "Si ma'am?"}}, true)));
+    check(isNoHumanContact(opening.contact_effectiveness) && !opening.ptp.ptp_flag,
+          "one-track collector introduction with unassigned roles has no listener");
+    auto anonymousGreeting = fuseRuleOnly(labelCall(dialogue({{"unknown", "Hello?"}}, true)));
+    check(anonymousGreeting.contact_effectiveness.contact_type == "unclear",
+          "an unassigned greeting alone leaves contact unclear");
+    auto truncated = fuseRuleOnly(labelCall(dialogue({
+        {"unknown", "Hello po. Ang TikTok Thrust Loan mo ay..."}, {"unknown", "Due in one day."}}, true)));
+    check(isNoHumanContact(truncated.contact_effectiveness), "truncated product reminder has no listener");
+    auto heardListener = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Ang TikTok Trust Loan mo ay due in one day."}, {"customer", "Okay."},
+        {"agent", "You can review your balance on the app."}})));
+    check(heardListener.contact_effectiveness.contact_type == "unclear" &&
+          !heardListener.contact_effectiveness.identity_verified && !heardListener.ptp.ptp_flag,
+          "listener speech during a recorded reminder leaves identity unclear");
+
+    auto revisedDay = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Am I speaking with the account holder?"}, {"customer", "Opo."},
+        {"agent", "Your balance is PHP 592. Can you pay today?"},
+        {"customer", "Bukas na po, sir. Sa 29 pa naman ang due date."},
+        {"agent", "Paying early avoids a fee. Can you pay today?"}, {"customer", "Okay."}})));
+    check(revisedDay.ptp.ptp_flag && revisedDay.ptp.ptp_deadline == normalizeRelativeDate("tomorrow", 1793232135),
+          "a separate bill date and a later acknowledgment do not revise the borrower payment day");
+    auto referencedDay = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Am I speaking with the account holder?"}, {"customer", "Yes."},
+        {"agent", "The loan balance is PHP 739 and it is due tomorrow."},
+        {"agent", "Kung mabayaran ninyo ngayon,"}, {"agent", "you can avoid a late fee."},
+        {"agent", "Kaya niyo bang ayusin ang bayad na iyon?"}, {"customer", "Ah, sige, sige, sige."}})));
+    check(referencedDay.ptp.ptp_flag && referencedDay.ptp.ptp_deadline == normalizeRelativeDate("today", 1793232135) &&
+          referencedDay.ptp.ptp_amount_php == 739.f,
+          "repeated assent binds the dated payment offer referred to by the immediately preceding question");
+    auto unrelatedDate = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Am I speaking with the account holder?"}, {"customer", "Yes."},
+        {"agent", "Your balance is PHP 614. Can you pay today?"},
+        {"customer", "I forgot to tell my friend about Friday."},
+        {"agent", "Thank you po sa payment confirmation."}})));
+    check(!unrelatedDate.ptp.ptp_flag && !unrelatedDate.ptp.ptp_deadline,
+          "a weekday in a side conversation never supplies payment timing");
+    auto unfinished = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Am I speaking with the account holder?"}, {"customer", "Yes."},
+        {"agent", "Your PHP 617 balance is due tomorrow, kaya po bang bayaran today?"},
+        {"customer", "Oo, kasi na."}, {"agent", "Please make your payment soon."},
+        {"customer", "I will pay, but you keep calling me."}})));
+    check(!unfinished.ptp.ptp_flag && !unfinished.ptp.ptp_deadline,
+          "unfinished assent and undated intent do not adopt either bill or agent offer dates");
+    auto undatedBorrower = fuseRuleOnly(labelCall(dialogue({
+        {"agent", "Good morning, this is the collections office."},
+        {"agent", "The current balance on your loan is PHP 573."},
+        {"agent", "It is due tomorrow. Kaya po bang bayaran today?"},
+        {"customer", "Opo, kasi na."}, {"agent", "We understand your situation."},
+        {"customer", "Magbabayagman sa inyo, araw-araw kayo tumatawag."}})));
+    check(undatedBorrower.contact_effectiveness.valid_contact && !undatedBorrower.ptp.ptp_flag,
+          "a borrower discussing their own repayment remains a valid contact without a dated promise");
     return failures ? 1 : 0;
 }

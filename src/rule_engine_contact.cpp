@@ -320,6 +320,11 @@ ContactLabel detectContactEffectiveness(const NormalizedCall& nc, bool acceptedP
         "magbabayad ako", "magbabayaran ko", "bayaran ko", "nagbabayad ako", "nagbayad ako", "ako magbabayad", "i paid", "babayaran ko", "ibabayad ko", "nakapagbayad na",
         "walang pambayad", "wala akong pera", "wala pa akong pera", "hindi makabayad", "walang pera"
     });
+    // A borrower can acknowledge their own debt without making a dated
+    // promise. Whisper sometimes joins the enclitic to the payment verb.
+    static const std::regex directedBorrowerPayment(
+        R"(\bmagbabaya[dg](?:\s*(?:naman|man)|\s+(?:ako|kami))?(?:\s+po)?\s+sa\s+(?:inyo|iyo)\b)",
+        std::regex::optimize);
     static const auto businessTopic = makeAC({"balance", "loan", "pay", "repayment", "settle", "bayad", "utang",
         "installment", "your bill", "bill is", "card statement", "credit card", "collections",
         "over june", "inquiry", "quote"});
@@ -382,6 +387,7 @@ ContactLabel detectContactEffectiveness(const NormalizedCall& nc, bool acceptedP
                     repliedWithMethod = true;
             }
             if (substantivePayment.hasAnyWholeWord(raw) ||
+                (!singleTrack && heardDebtContext && std::regex_search(raw, directedBorrowerPayment)) ||
                 (heardDebtContext && (hasUnresolvedPaymentDispute({seg}) ||
                     (firstPerson.hasAnyWholeWord(raw) && hasWholeWordIn(raw, "nasa")))) ||
                 (heardDebtContext && money.hasAny(raw) &&
@@ -514,12 +520,18 @@ ContactLabel detectContactEffectiveness(const NormalizedCall& nc, bool acceptedP
     static const std::regex reminderSeparator(R"(\bfriendly reminder[\s,.!?:;-]+mula sa\b)", std::regex::optimize);
     static const std::regex appPaymentInstruction(
         R"(\bopen (?:the|your) (?:[a-z-]+ ){0,3}app and pay now\b)", std::regex::icase | std::regex::optimize);
+    static const std::regex productAnnouncement(
+        R"(\btik\s*tok[ ,.:-]+(?:pay[ -]?later|(?:cash|trust|thrust|trash|tress) loan)\b.{0,32}\b(?:mo|bill|due|page)\b)",
+        std::regex::optimize);
+    std::optional<std::string> productTrack;
     for (const auto& [speaker, script] : broadcastScripts) {
+        const auto collapsed = std::regex_replace(script, scriptWhitespace, " ");
         recordedPaymentNotice |= automatedPaymentBroadcast.hasAny(
-            std::regex_replace(std::regex_replace(script, scriptWhitespace, " "), reminderSeparator,
-                               "friendly reminder mula sa"));
-        recordedPaymentNotice |= std::regex_search(std::regex_replace(script, scriptWhitespace, " "), appPaymentInstruction);
+            std::regex_replace(collapsed, reminderSeparator, "friendly reminder mula sa"));
+        recordedPaymentNotice |= std::regex_search(collapsed, appPaymentInstruction);
+        if (std::regex_search(collapsed, productAnnouncement)) productTrack = speaker;
     }
+    recordedPaymentNotice |= productTrack.has_value();
     // Truncated second-person bill announcements often have no role assignment.
     // Require a single physical track without an actual customer answer.
     static const std::regex billAnnouncement(
@@ -559,8 +571,27 @@ ContactLabel detectContactEffectiveness(const NormalizedCall& nc, bool acceptedP
         return {false, "no_human", false, 0.95f, "automated_hold"};
     const bool interactiveStereoCall = !singleTrack && agentAskedInteractive && agentThankedConfirmation &&
                                        stereoCustomerTurns >= 2;
+    if (productTrack && !liveExchange && !interactiveStereoCall &&
+        std::any_of(customerSegs.begin(), customerSegs.end(), [&](const Segment* turn) {
+            return turn->speaker_id != *productTrack && hasWords(*turn) &&
+                !isLikelyAgentScriptLeak(turn->normalized_text);
+        }))
+        return {false, "unclear", false, 0.90f, "unverified_broadcast_reply"};
     if (recordedPaymentNotice && !liveExchange && !interactiveStereoCall)
         return {false, "no_human", false, 0.90f, "automated_broadcast"};
+    // A short, single-track introduction may have no assigned roles. Named
+    // greetings or a caller introducing their organization distinguish it
+    // from a recording with only an anonymous "hello".
+    static const std::regex callerIntroduction(
+        R"(\b(?:this is|ako(?: po)? si)\s+[a-z][a-z'-]*(?:[ ,]+[a-z][a-z'-]*){0,4}[ ,]+(?:from|mula sa)\s+[a-z])",
+        std::regex::optimize);
+    if (singleTrack && !liveExchange && customerSegs.empty() && !speakingToReference &&
+        nc.segments.size() <= 4 &&
+        (std::regex_search(rawScript, callerIntroduction) ||
+         std::any_of(nc.segments.begin(), nc.segments.end(), [](const Segment& s) {
+             return isDirectNamedGreeting(s.raw_text);
+         })))
+        return {false, "no_human", false, 0.90f, "no_customer_speech"};
     if (customerSegs.empty() && unknownHumanReply && !recordedPaymentNotice && !(singleTrack && agentCannotHear))
         return {false, "unclear", false, 0.f, "insufficient_customer_response"};
     if (broadcastTrack && (!recordedPaymentNotice || !liveExchange) && !thirdPartyIdentity) {
