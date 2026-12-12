@@ -93,6 +93,25 @@ void schemaAndMasking() {
     check(validateLlmOutputSchema(unavailableLabels("empty_transcript")).empty(),
           "unavailableLabels passes schema validation");
 
+    // Canonical keyword whitelist normalization & due-date dual-group sync
+    const Json nonCanon = {
+        {"t", "both"},
+        {"c", 0.91},
+        {"h", Json::array({
+            {{"g", "L01"}, {"k", Json::array({"overdue", "due date", "bogus_kw"})}, {"e", Json::array({"past due today"})}},
+            {{"g", "L03"}, {"k", Json::array({"lending"})}, {"e", Json::array({"MocaMoca"})}},
+            {{"g", "G01"}, {"k", Json::array({"Jili"})}, {"e", Json::array({"Sa July GG"})}},
+        })},
+    };
+    const auto canon = normalizeLlmOutput(nonCanon);
+    check(validateLlmOutputSchema(canon).empty(), "canonicalized compact output validates");
+    const auto &l01k = canon.at("user_type").at("lending_groups")[0].at("matched_keywords");
+    const auto &l03k = canon.at("user_type").at("lending_groups")[2].at("matched_keywords");
+    const auto &g01k = canon.at("user_type").at("gaming_groups")[0].at("matched_keywords");
+    check(l01k == Json::array({"逾期", "到期"}) && l03k == Json::array({"贷款", "到期"}) &&
+              g01k == Json::array({"在线赌场"}),
+          "non-canonical keywords mapped to canonical whitelist and due date synced");
+
     // Phone normalization & PII masking
     check(normalizePhPhoneNumber("+63 917-123-4567") == "09171234567", "normalize +63 phone");
     check(normalizePhPhoneNumber("00639189876543") == "09189876543", "normalize 0063 phone");

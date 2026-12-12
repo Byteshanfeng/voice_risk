@@ -334,6 +334,97 @@ static std::string validateGroupArray(const nlohmann::json& arr, const std::vect
     return "";
 }
 
+namespace {
+
+std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& rawKw) {
+    static const std::unordered_map<std::string, std::set<std::string>> kCanonical = {
+        {"L01", {"还款", "结清", "逾期", "到期", "账单", "欠款", "罚金", "滞纳金", "利息"}},
+        {"L02", {"以后借不到", "信用记录", "信用评分", "催收函", "转法务", "向征信机构报送"}},
+        {"L03", {"贷款", "借款", "额度", "提额", "提款", "免息券", "零利息", "到期"}},
+        {"L04", {"GCash", "Maya", "PayMaya", "7-Eleven", "ShopeePay", "BPI", "二维码"}},
+        {"G01", {"在线赌场", "玩家", "玩家账户", "用户名"}},
+        {"G02", {"充值", "提现", "返现", "免费试玩", "升级代理", "玩得还顺不顺利"}},
+    };
+    auto cit = kCanonical.find(gid);
+    if (cit == kCanonical.end()) return "";
+    if (cit->second.count(rawKw)) return rawKw;
+
+    std::string low = rawKw;
+    std::transform(low.begin(), low.end(), low.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    auto trimWs = [](std::string s) {
+        size_t a = s.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return std::string{};
+        size_t b = s.find_last_not_of(" \t\r\n");
+        return s.substr(a, b - a + 1);
+    };
+    low = trimWs(low);
+    if (low.empty()) return "";
+
+    static const std::unordered_map<std::string, std::unordered_map<std::string, std::string>> kAliases = {
+        {"L01", {
+            {"repay", "还款"}, {"repayment", "还款"}, {"payment", "还款"}, {"pay", "还款"},
+            {"bayad", "还款"}, {"magbayad", "还款"}, {"pagbabayad", "还款"},
+            {"settle", "结清"}, {"settlement", "结清"}, {"fully paid", "结清"},
+            {"overdue", "逾期"}, {"past due", "逾期"},
+            {"due date", "到期"}, {"due", "到期"}, {"judate", "到期"},
+            {"bill", "账单"}, {"billing", "账单"}, {"statement", "账单"},
+            {"balance", "欠款"}, {"balanse", "欠款"}, {"debt", "欠款"}, {"utang", "欠款"},
+            {"penalty", "罚金"}, {"multa", "罚金"},
+            {"late fee", "滞纳金"}, {"interest", "利息"}, {"interes", "利息"},
+        }},
+        {"L02", {
+            {"cannot borrow again", "以后借不到"},
+            {"credit record", "信用记录"}, {"credit history", "信用记录"},
+            {"credit score", "信用评分"},
+            {"collection letter", "催收函"}, {"demand letter", "催收函"}, {"notice", "催收函"},
+            {"legal", "转法务"}, {"legal action", "转法务"}, {"legal dept", "转法务"},
+            {"cic", "向征信机构报送"}, {"credit bureau", "向征信机构报送"},
+        }},
+        {"L03", {
+            {"loan", "贷款"}, {"lending", "贷款"}, {"cash loan", "贷款"}, {"paylater", "贷款"},
+            {"pautang", "贷款"}, {"financing", "贷款"}, {"skyro", "贷款"}, {"atome", "贷款"},
+            {"mocamoca", "贷款"}, {"moca moca", "贷款"}, {"mocha mocha", "贷款"}, {"juanhand", "贷款"},
+            {"borrow", "借款"}, {"mangutang", "借款"},
+            {"credit limit", "额度"}, {"limit", "额度"},
+            {"limit increase", "提额"}, {"credit limit increase", "提额"},
+            {"drawdown", "提款"}, {"disbursement", "提款"}, {"release", "提款"},
+            {"interest-free coupon", "免息券"}, {"zero interest", "零利息"},
+            {"due date", "到期"}, {"due", "到期"},
+        }},
+        {"L04", {
+            {"gcash", "GCash"}, {"g-cash", "GCash"},
+            {"maya", "Maya"}, {"maya bank", "Maya"},
+            {"paymaya", "PayMaya"},
+            {"7-eleven", "7-Eleven"}, {"seven eleven", "7-Eleven"}, {"7 eleven", "7-Eleven"},
+            {"shopeepay", "ShopeePay"}, {"bpi", "BPI"},
+            {"qr", "二维码"}, {"qr code", "二维码"}, {"qrph", "二维码"},
+        }},
+        {"G01", {
+            {"online casino", "在线赌场"}, {"casino", "在线赌场"}, {"slots", "在线赌场"},
+            {"jili", "在线赌场"}, {"jiligg", "在线赌场"}, {"bingo plus", "在线赌场"},
+            {"bingoplus", "在线赌场"}, {"arenaplus", "在线赌场"}, {"arena plus", "在线赌场"},
+            {"casino plus", "在线赌场"}, {"playtime", "在线赌场"}, {"okbet", "在线赌场"},
+            {"player", "玩家"}, {"player account", "玩家账户"}, {"vip account", "玩家账户"},
+            {"username", "用户名"}, {"user id", "用户名"},
+        }},
+        {"G02", {
+            {"deposit", "充值"}, {"top up", "充值"}, {"cash in", "充值"},
+            {"withdraw", "提现"}, {"cash out", "提现"},
+            {"rebate", "返现"}, {"bonus", "返现"}, {"cashback", "返现"},
+            {"free play", "免费试玩"}, {"free trial", "免费试玩"}, {"free spins", "免费试玩"},
+            {"upgrade agent", "升级代理"},
+        }},
+    };
+    if (auto ait = kAliases.find(gid); ait != kAliases.end()) {
+        if (auto mit = ait->second.find(low); mit != ait->second.end())
+            return mit->second;
+    }
+    return "";
+}
+
+} // namespace
+
 nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
     if (!raw.is_object())
         throw std::runtime_error("LLM output must be a JSON object");
@@ -367,8 +458,8 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         if (item.contains("k") && item["k"].is_array()) {
             for (const auto& k : item["k"]) {
                 if (k.is_string() && !k.get<std::string>().empty()) {
-                    const auto s = k.get<std::string>();
-                    if (std::find(kws.begin(), kws.end(), s) == kws.end() && kws.size() < 32)
+                    const auto s = canonicalizeGroupKeyword(gid, k.get<std::string>());
+                    if (!s.empty() && std::find(kws.begin(), kws.end(), s) == kws.end() && kws.size() < 32)
                         kws.push_back(s);
                 }
             }
