@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 GROUPS = {
-    "customer": ("customer_type", "customer_type_confidence", "classification_status"),
+    "customer": ("customer_type", "customer_type_confidence"),
     "lending": ("is_lending_user",),
     "gaming": ("is_gaming_user",),
     "keywords": ("matched_groups", "matched_keywords"),

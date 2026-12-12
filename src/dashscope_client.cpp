@@ -288,7 +288,6 @@ nlohmann::json unavailableLabels(const std::string& reason) {
         {"user_type", {
             {"is_lending_user", nullptr},
             {"is_gaming_user", nullptr},
-            {"classification_status", "unavailable"},
             {"lending_groups", std::move(lending)},
             {"gaming_groups", std::move(gaming)},
         }},
@@ -543,8 +542,6 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         }
     }
 
-    const std::string status =
-        (anyLending && anyGaming) ? "both" : (anyLending ? "lending_only" : (anyGaming ? "gaming_only" : "no_match"));
     std::string ctype = raw["t"].get<std::string>();
     // Deterministically align customer_type with matched groups
     if (anyLending && anyGaming) ctype = "both";
@@ -558,7 +555,6 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         {"user_type", {
             {"is_lending_user", anyLending},
             {"is_gaming_user", anyGaming},
-            {"classification_status", status},
             {"lending_groups", std::move(lending)},
             {"gaming_groups", std::move(gaming)},
         }},
@@ -587,22 +583,11 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
     if (!j.contains("user_type") || !j["user_type"].is_object())
         return "missing user_type object";
     const auto& ut = j["user_type"];
-    static const std::set<std::string> kClassStatus = {
-        "lending_only", "gaming_only", "both", "no_match", "unavailable"};
-    if (!ut.contains("classification_status") || !ut["classification_status"].is_string() ||
-        !kClassStatus.count(ut["classification_status"].get<std::string>()))
-        return "invalid user_type.classification_status";
-    const auto status = ut["classification_status"].get<std::string>();
-    const bool unavailable = (status == "unavailable");
     if (!ut.contains("is_lending_user") || !ut.contains("is_gaming_user"))
         return "missing is_lending_user or is_gaming_user";
-    if (unavailable) {
-        if (!ut["is_lending_user"].is_null() || !ut["is_gaming_user"].is_null())
-            return "unavailable status requires null is_lending_user and is_gaming_user";
-    } else {
-        if (!ut["is_lending_user"].is_boolean() || !ut["is_gaming_user"].is_boolean())
-            return "is_lending_user and is_gaming_user must be boolean";
-    }
+    const bool unavailable = ut["is_lending_user"].is_null() && ut["is_gaming_user"].is_null();
+    if (!unavailable && (!ut["is_lending_user"].is_boolean() || !ut["is_gaming_user"].is_boolean()))
+        return "is_lending_user and is_gaming_user must both be boolean or both be null";
     if (!ut.contains("lending_groups") || !ut.contains("gaming_groups"))
         return "missing lending_groups or gaming_groups";
     bool anyLending = false, anyGaming = false;
@@ -610,6 +595,7 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
         return "lending_groups: " + e;
     if (auto e = validateGroupArray(ut["gaming_groups"], {"G01", "G02"}, unavailable, anyGaming); !e.empty())
         return "gaming_groups: " + e;
+    const auto ctype = j["customer_type"].get<std::string>();
     if (!unavailable) {
         const bool isL = ut["is_lending_user"].get<bool>();
         const bool isG = ut["is_gaming_user"].get<bool>();
@@ -617,20 +603,15 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
             return "is_lending_user does not match lending_groups";
         if (isG != anyGaming)
             return "is_gaming_user does not match gaming_groups";
-        const std::string expectedStatus =
-            (isL && isG) ? "both" : (isL ? "lending_only" : (isG ? "gaming_only" : "no_match"));
-        if (status != expectedStatus)
-            return "classification_status inconsistent with is_lending_user/is_gaming_user";
-        const auto ctype = j["customer_type"].get<std::string>();
         const bool typeOk =
-            (status == "lending_only" && ctype == "lending") ||
-            (status == "gaming_only" && ctype == "gaming") ||
-            (status == "both" && ctype == "both") ||
-            (status == "no_match" && (ctype == "other" || ctype == "unknown"));
+            (isL && isG && ctype == "both") ||
+            (isL && !isG && ctype == "lending") ||
+            (!isL && isG && ctype == "gaming") ||
+            (!isL && !isG && (ctype == "other" || ctype == "unknown"));
         if (!typeOk)
-            return "customer_type inconsistent with classification_status";
-    } else if (j["customer_type"].get<std::string>() != "unknown") {
-        return "unavailable status requires customer_type=unknown";
+            return "customer_type inconsistent with is_lending_user/is_gaming_user";
+    } else if (ctype != "unknown") {
+        return "unavailable labels require customer_type=unknown";
     }
     return "";
 }
@@ -950,7 +931,6 @@ static nlohmann::json trivialGreetingLabels() {
         {"user_type", {
             {"is_lending_user", false},
             {"is_gaming_user", false},
-            {"classification_status", "no_match"},
             {"lending_groups", std::move(lending)},
             {"gaming_groups", std::move(gaming)},
         }},

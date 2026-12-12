@@ -85,10 +85,10 @@ void schemaAndMasking() {
     bad["user_type"]["is_lending_user"] = false;
     check(!validateLlmOutputSchema(bad).empty(), "inconsistent is_lending_user rejected");
 
-    // Inconsistent classification_status rejected
+    // Inconsistent customer_type vs is_lending_user/is_gaming_user rejected
     bad = normalizeLlmOutput(examples[2]["expected_output"]);
-    bad["user_type"]["classification_status"] = "lending_only";
-    check(!validateLlmOutputSchema(bad).empty(), "inconsistent classification_status rejected");
+    bad["customer_type"] = "lending";
+    check(!validateLlmOutputSchema(bad).empty(), "inconsistent customer_type rejected");
 
     // Unavailable output validates cleanly
     check(validateLlmOutputSchema(unavailableLabels("empty_transcript")).empty(),
@@ -163,7 +163,6 @@ void pureLlmPipeline() {
     // 1. Empty and noise-only transcripts short-circuit to unavailable without calling LLM
     auto emptyRes = labelTranscript(sampleTranscript("empty-1", "[BLANK_AUDIO]"));
     check(emptyRes.at("customer_type") == "unknown" &&
-              emptyRes.at("user_type").at("classification_status") == "unavailable" &&
               emptyRes.at("user_type").at("is_lending_user").is_null() &&
               emptyRes.at("user_type").at("is_gaming_user").is_null() &&
               !emptyRes.contains("llm_used") && calls == 0,
@@ -197,7 +196,8 @@ void pureLlmPipeline() {
     // 5. Ultra-short pure greeting short-circuits with 0 LLM calls
     auto greetRes = labelTranscript(sampleTranscript("greet-1", "Hello? Opo. Thank you."));
     check(greetRes.at("customer_type") == "unknown" &&
-              greetRes.at("user_type").at("classification_status") == "no_match" && calls == 3,
+              greetRes.at("user_type").at("is_lending_user") == false &&
+              greetRes.at("user_type").at("is_gaming_user") == false && calls == 3,
           "pure greeting short-circuits without calling LLM");
 
     // 5b. Greeting with a brand/name/digit must NOT short-circuit
@@ -482,12 +482,11 @@ void modelRetries() {
 
 void httpHardening() {
     setenv("HTTP_API_KEY", "secret-token", 1);
-    std::string seenCustomerType, seenStatus;
+    std::string seenCustomerType;
     httplib::Server server;
     configureHttp(server, [&](const std::string &, const std::string &, const std::string &, unsigned, unsigned,
-                              const std::string &customerType, const std::string &status) {
+                              const std::string &customerType) {
         seenCustomerType = customerType;
-        seenStatus = status;
         return Json::array();
     });
     LocalHttpListener listener(server);
@@ -500,9 +499,9 @@ void httpHardening() {
     check(unauth && unauth->status == 401, "API requires auth when HTTP_API_KEY set");
 
     httplib::Headers hdr = {{"Authorization", "Bearer secret-token"}};
-    auto ok = client.Get("/api/v1/calls?customer_type=gaming&classification_status=gaming_only", hdr);
-    check(ok && ok->status == 200 && seenCustomerType == "gaming" && seenStatus == "gaming_only",
-          "calls endpoint forwards customer_type and classification_status filters");
+    auto ok = client.Get("/api/v1/calls?customer_type=gaming", hdr);
+    check(ok && ok->status == 200 && seenCustomerType == "gaming",
+          "calls endpoint forwards customer_type filter");
 
     auto badLimit = client.Get("/api/v1/calls?limit=9999", hdr);
     check(badLimit && badLimit->status == 400, "excessive limit rejected");
@@ -510,7 +509,7 @@ void httpHardening() {
     unsetenv("HTTP_ALLOW_UNAUTHENTICATED");
     httplib::Server closedServer;
     configureHttp(closedServer, [&](const std::string &, const std::string &, const std::string &, unsigned, unsigned,
-                                    const std::string &, const std::string &) { return Json::array(); });
+                                    const std::string &) { return Json::array(); });
     LocalHttpListener closedListener(closedServer);
     httplib::Client closedClient("127.0.0.1", closedListener.port);
     auto closedRes = closedClient.Get("/api/v1/calls");
@@ -569,7 +568,7 @@ void integration() {
               first["customer_type"] == "lending" &&
               first["user_type"]["is_lending_user"] == true &&
               first["user_type"]["is_gaming_user"] == false &&
-              first["user_type"]["classification_status"] == "lending_only",
+              !first["user_type"].contains("classification_status"),
           "first pure-LLM relabel persisted");
 
     auto worker = [&] {
@@ -580,22 +579,23 @@ void integration() {
     check(std::set<unsigned>{one.get(), two.get()} == std::set<unsigned>{2, 3},
           "concurrent version allocation");
 
-    auto filtered = store.calls("09171234567", "09189876543", f.call, 100, 0, "lending", "lending_only");
+    auto filtered = store.calls("09171234567", "09189876543", f.call, 100, 0, "lending");
     check(filtered.size() == 1 && filtered[0]["result_version"] == 3 &&
               filtered[0]["transcript_data"] == t.data,
-          "customer_type and classification_status filter works");
-    check(store.calls("", "", f.call, 100, 0, "gaming", "").empty(), "mismatched customer_type filter empty");
+          "customer_type filter works");
+    check(store.calls("", "", f.call, 100, 0, "gaming").empty(), "mismatched customer_type filter empty");
 
     // Verify new direct columns and trimmed result_data in MySQL
     const std::string sql =
         "SELECT customer_type='lending' AND is_lending_user=1 AND is_gaming_user=0 "
-        "AND classification_status='lending_only' AND JSON_CONTAINS(matched_groups, '\"L01\"') "
+        "AND JSON_CONTAINS(matched_groups, '\"L01\"') "
         "AND JSON_CONTAINS(matched_groups, '\"L04\"') AND JSON_CONTAINS(matched_keywords, '\"GCash\"') "
         "AND JSON_CONTAINS_PATH(result_data, 'one', '$.callee_number') "
         "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.call_id') "
         "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.transcript_id') "
         "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.result_version') "
         "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.caller_number') "
+        "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.user_type.classification_status') "
         "FROM call_labels WHERE call_id='" + f.call + "' AND result_version=1";
     check(mysql_query(f.db.get(), sql.c_str()) == 0, mysql_error(f.db.get()));
     std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> r(mysql_store_result(f.db.get()), mysql_free_result);

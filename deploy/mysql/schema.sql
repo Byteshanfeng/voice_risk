@@ -53,7 +53,6 @@ CREATE TABLE IF NOT EXISTS call_labels (
     customer_type_confidence DECIMAL(5,2) NULL,
     is_lending_user TINYINT(1) NULL,
     is_gaming_user TINYINT(1) NULL,
-    classification_status VARCHAR(32) NULL,
     matched_groups JSON NULL,
     matched_keywords JSON NULL,
     result_data JSON NOT NULL,
@@ -67,7 +66,6 @@ CREATE TABLE IF NOT EXISTS call_labels (
     KEY idx_labels_customer_type (customer_type, created_at),
     KEY idx_labels_user_type (is_lending_user, is_gaming_user, created_at),
     KEY idx_labels_created (created_at, call_id),
-    KEY idx_labels_classification_status (classification_status, created_at),
     CONSTRAINT fk_labels_transcript FOREIGN KEY (call_id, transcript_id)
         REFERENCES call_transcripts (call_id, transcript_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

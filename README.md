@@ -20,8 +20,8 @@ ctest --test-dir build --output-on-failure
 
 核心输出仅聚焦用户类型与 6 组关键词标签：
 - **客户类型**：`customer_type`（`lending` / `gaming` / `both` / `other` / `unknown`）、`customer_type_confidence`。
-- **借贷 / 游戏用户判断（`user_type`）**：`is_lending_user`、`is_gaming_user`、`classification_status`，以及借贷 4 组（`L01`–`L04`）与游戏 2 组（`G01`–`G02`）的命中状态、命中标准关键词与原文证据。
-- **查询过滤**：`GET /api/v1/calls` 支持 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 组合筛选。
+- **借贷 / 游戏用户判断（`user_type`）**：`is_lending_user`、`is_gaming_user`，以及借贷 4 组（`L01`–`L04`）与游戏 2 组（`G01`–`G02`）的命中状态、命中标准关键词与原文证据。
+- **查询过滤**：`GET /api/v1/calls` 支持 `caller_number`、`callee_number`、`call_id`、`customer_type` 组合筛选。
 
 ## 结构化日志与可观测性
 
@@ -161,7 +161,7 @@ python3 <挂载目录>/kaggle_asr.py <挂载目录> /kaggle/working
 |---|---|
 | `GET /health` | 返回服务状态。 |
 | `POST /api/v1/recordings/ready` | JSON 包含 `call_id` 及 `audio_path` 或 `audio_object_key`，可附主被叫号码和 `call_time_epoch`。新增任务返回 202，相同提交返回 200，同一标识的元数据冲突返回 409。 |
-| `GET /api/v1/calls` | 可按 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 筛选，用 `limit`（1..500）、`offset`（0..10000）分页。`calls` 数组每项含最新标签及对应的 `transcript_data`。 |
+| `GET /api/v1/calls` | 可按 `caller_number`、`callee_number`、`call_id`、`customer_type` 筛选，用 `limit`（1..500）、`offset`（0..10000）分页。`calls` 数组每项含最新标签及对应的 `transcript_data`。 |
 | `GET /api/v1/calls/{call_id}/transcript` | 返回分段转写、指纹和主被叫号码，支持可选 `?transcript_id=<id>` 指定转写版本。 |
 | `GET /api/v1/metrics` | 返回任务队列状态、最新标签分布与转写总数的 Prometheus 指标（加 `?format=json` 返回 JSON）。 |
 
@@ -182,6 +182,6 @@ python3 scripts/mvp_annotation_tool.py export --limit 400 --output build/review.
 python3 scripts/mvp_annotation_tool.py evaluate --input build/review.csv --output build/evaluation.json
 ```
 
-用表格软件打开 UTF-8 BOM CSV 时，将号码和标识列按文本导入。7 个 V2.0 字段（`customer_type`、`customer_type_confidence`、`classification_status`、`is_lending_user`、`is_gaming_user`、`matched_groups`、`matched_keywords`）各有相邻的 `pred_*`、`correct_*` 列。预测正确时留空修正列，需要清空可空值时填 `null`，`matched_groups`/`matched_keywords` 用 JSON 字符串数组（集合判等，与顺序无关）。核对整行后将 `review_status` 设为 `reviewed`。
+用表格软件打开 UTF-8 BOM CSV 时，将号码和标识列按文本导入。6 个 V2.0 字段（`customer_type`、`customer_type_confidence`、`is_lending_user`、`is_gaming_user`、`matched_groups`、`matched_keywords`）各有相邻的 `pred_*`、`correct_*` 列。预测正确时留空修正列，需要清空可空值时填 `null`，`matched_groups`/`matched_keywords` 用 JSON 字符串数组（集合判等，与顺序无关）。核对整行后将 `review_status` 设为 `reviewed`。
 
 评估只统计已复核行，逐字段报告准确率、误报率和漏报率，并按 `customer` / `lending` / `gaming` / `keywords` 四组报告整组完全匹配率。分母为零时显示 `null`。

@@ -24,7 +24,6 @@ class AnnotationTest(unittest.TestCase):
             customer_type_confidence=0.95,
             is_lending_user=1,
             is_gaming_user=0,
-            classification_status="lending_only",
             matched_groups=["L01", "L04"],
             matched_keywords=["repayment", "GCash"],
             segments=[

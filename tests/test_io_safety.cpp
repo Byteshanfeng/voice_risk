@@ -497,7 +497,7 @@ void httpPathSafety() {
     Env key("HTTP_API_KEY", ""), allowUnauth("HTTP_ALLOW_UNAUTHENTICATED", "1"), root("AUDIO_LOCAL_ROOT", "");
     httplib::Server server;
     vr::configureHttp(server, [](const auto&, const auto&, const auto&, unsigned, unsigned,
-                                 const auto&, const auto&) {
+                                 const auto&) {
         return vr::Json::array();
     });
     const int port = server.bind_to_any_port("127.0.0.1");

@@ -188,7 +188,6 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
                  std::pair{"customer_type_confidence", "DECIMAL(5,2) NULL"},
                  std::pair{"is_lending_user", "TINYINT(1) NULL"},
                  std::pair{"is_gaming_user", "TINYINT(1) NULL"},
-                 std::pair{"classification_status", "VARCHAR(32) NULL"},
                  std::pair{"matched_groups", "JSON NULL"},
                  std::pair{"matched_keywords", "JSON NULL"}}) {
             addColumnIfMissing("call_labels", column, definition);
@@ -206,7 +205,6 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         addIndexIfMissing("call_labels", "idx_labels_customer_type", "customer_type, created_at");
         addIndexIfMissing("call_labels", "idx_labels_user_type", "is_lending_user, is_gaming_user, created_at");
         addIndexIfMissing("call_labels", "idx_labels_created", "created_at, call_id");
-        addIndexIfMissing("call_labels", "idx_labels_classification_status", "classification_status, created_at");
         addIndexIfMissing("offline_tasks", "idx_offline_leased", "status, leased_until");
     }
 }
@@ -351,7 +349,6 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
     addDirect("customer_type_confidence", predictions.at("customer_type_confidence"));
     addDirect("is_lending_user", ut.at("is_lending_user"));
     addDirect("is_gaming_user", ut.at("is_gaming_user"));
-    addDirect("classification_status", ut.at("classification_status"));
     addDirect("matched_groups", matchedGroups);
     addDirect("matched_keywords", matchedKeywords);
     for (unsigned attempt = 0;; ++attempt) {
@@ -393,7 +390,7 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
 }
 
 Json Store::calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
-                  unsigned offset, const std::string &customerType, const std::string &classificationStatus) {
+                  unsigned offset, const std::string &customerType) {
     std::string sql = "SELECT l.call_id,l.result_version,l.caller_number,l.transcript_id,l.result_data,t.transcript_data "
                       "FROM call_labels l JOIN call_transcripts t "
                       "USING(call_id,transcript_id) WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE "
@@ -406,8 +403,6 @@ Json Store::calls(const std::string &caller, const std::string &callee, const st
         sql += " AND l.call_id=" + literal(call);
     if (!customerType.empty())
         sql += " AND l.customer_type=" + literal(customerType);
-    if (!classificationStatus.empty())
-        sql += " AND l.classification_status=" + literal(classificationStatus);
     auto result = Json::array();
     for (const auto &row : rows(sql + " ORDER BY l.created_at DESC,l.call_id LIMIT " + std::to_string(limit) +
                                 " OFFSET " + std::to_string(offset))) {

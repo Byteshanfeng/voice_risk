@@ -42,8 +42,7 @@ class Store {
     Json saveLabels(const std::string &call, const Transcript &transcript, Json labels,
                     const Task *task = nullptr);
     Json calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
-               unsigned offset, const std::string &customerType = "",
-               const std::string &classificationStatus = "");
+               unsigned offset, const std::string &customerType = "");
     Json metrics();
 
   private:
