@@ -289,10 +289,9 @@ std::string asrFingerprint(const std::string &audioHash, const WhisperConfig &cf
     return digestId(config.dump());
 }
 
-Json transcribeRecordingAudio(const fs::path &audio, const fs::path &temp, int count,
-                const WhisperConfig &cfg) {
-    (void)temp; // Kept for compatibility; PCM no longer needs a temporary WAV.
-    auto channelsPcm = detail::decodeRecordingPcm(audio, count);
+Json transcribeChannelsPcm(const std::vector<std::vector<float>>& channelsPcm,
+                           const WhisperConfig& cfg) {
+    const int count = static_cast<int>(channelsPcm.size());
     int64_t decodedDurationMs = 0;
     std::vector<int> activeChannels;
     for (int i = 0; i < count; ++i) {
@@ -359,6 +358,12 @@ Json transcribeRecordingAudio(const fs::path &audio, const fs::path &temp, int c
                                       {"asr_confidence", segment.asr_confidence}});
     }
     return result;
+}
+
+Json transcribeRecordingAudio(const fs::path &audio, const fs::path &temp, int count,
+                              const WhisperConfig &cfg) {
+    (void)temp;
+    return transcribeChannelsPcm(detail::decodeRecordingPcm(audio, count), cfg);
 }
 
 std::vector<Segment> readAsrSegments(const Json& rows, int channels) {

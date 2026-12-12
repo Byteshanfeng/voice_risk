@@ -19,5 +19,7 @@ std::string asrFingerprint(const std::string& audioHash, const WhisperConfig& cf
 nlohmann::json transcribeRecordingAudio(const std::filesystem::path& audio,
                                         const std::filesystem::path& scratch,
                                         int channels, const WhisperConfig& cfg);
+nlohmann::json transcribeChannelsPcm(const std::vector<std::vector<float>>& channelsPcm,
+                                     const WhisperConfig& cfg);
 std::vector<Segment> readAsrSegments(const nlohmann::json& segments, int channels);
 } // namespace vr

@@ -257,6 +257,7 @@ PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task
     Json asr;
     int channels;
     std::string id;
+    std::optional<std::vector<std::vector<float>>> directPcm;
     if (external) {
         std::ifstream input(fs::path(artifactDir) / (audioHash + ".json"));
         if (!input)
@@ -270,18 +271,27 @@ PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task
             throw std::invalid_argument("external ASR result does not match recording or Whisper configuration");
         id = externalAsrId(asr);
     } else {
-        const auto original = audio;
-        audio = unpackPacketRecording(audio, scratch.path);
-        channels = probeChannelCount(audio);
-        id = asrFingerprint(audioHash, cfg, channels, audio != original);
+        const int maxDurationSec = env::boundedInt("ASR_MAX_DURATION_SEC", 0, 0, 86400);
+        directPcm = decodePacketRecordingPcm16k(audio, scratch.path, maxDurationSec);
+        if (directPcm) {
+            channels = static_cast<int>(directPcm->size());
+            id = asrFingerprint(audioHash, cfg, channels, true);
+        } else {
+            channels = probeChannelCount(audio);
+            id = asrFingerprint(audioHash, cfg, channels, false);
+        }
     }
     auto t = store.transcript(rec.call, id);
     const bool cached = t.has_value();
     if (!t) {
         {
             PipelineStage asrStage{"asr"};
-            if (!external)
-                asr = transcribeRecordingAudio(audio, scratch.path, channels, cfg);
+            if (!external) {
+                if (directPcm)
+                    asr = transcribeChannelsPcm(*directPcm, cfg);
+                else
+                    asr = transcribeRecordingAudio(audio, scratch.path, channels, cfg);
+            }
             asrMs = elapsedMs(asrStage.start);
             LOG_INFO_KV("pipeline", "ASR completed",
                         {{"stage", "asr"},

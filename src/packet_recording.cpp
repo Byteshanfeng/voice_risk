@@ -321,4 +321,126 @@ fs::path unpackPacketRecording(const fs::path &input, const fs::path &scratch) {
     wav.close();
     return dest;
 }
+
+namespace {
+// Decode one track directly into an 8kHz int16 vector in memory (capped by sampleCap).
+std::vector<int16_t> renderTrackMemory(const Bytes &d, const std::vector<Packet> &packets,
+                                       const fs::path &scratch, uint64_t sampleCap) {
+    std::vector<int16_t> out;
+    size_t i = 0;
+    while (i < packets.size()) {
+        const size_t first = i;
+        const bool compressed = packets[i].type == 18;
+        while (i < packets.size() && (packets[i].type == 18) == compressed &&
+               (!compressed || packets[i].ssrc == packets[first].ssrc))
+            ++i;
+        std::ifstream decoded;
+        if (compressed) {
+            auto raw = scratch / "frames.g729", pcm = scratch / "frames.pcm";
+            std::ofstream data(raw, std::ios::binary);
+            data.exceptions(std::ios::badbit | std::ios::failbit);
+            for (size_t j = first; j < i; ++j) {
+                const auto &p = packets[j];
+                if (p.start >= sampleCap) continue;
+                data.write(reinterpret_cast<const char *>(&d[p.offset]), p.length / 10 * 10);
+            }
+            data.close();
+            if (fs::file_size(raw)) {
+                if (runFfmpegNoShell({"ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file",
+                                      "-f", "g729", "-i", raw.string(), "-c:a", "pcm_s16le", "-f", "s16le",
+                                      pcm.string()}) != 0)
+                    invalid("G.729 decoding failed");
+                decoded.open(pcm, std::ios::binary);
+                decoded.exceptions(std::ios::badbit | std::ios::failbit);
+            }
+        }
+        for (size_t j = first; j < i; ++j) {
+            const auto &p = packets[j];
+            if (p.start >= sampleCap) continue;
+            const size_t speech = compressed ? (p.length / 10) * 80 : p.length;
+            const size_t silence = compressed && p.length % 10 == 2 ? 80 : 0;
+            if (p.start + speech + silence > maxSamples)
+                invalid("audio exceeds WAV size limit");
+            const uint64_t endPos = std::min<uint64_t>(p.start + speech + silence, sampleCap);
+            if (endPos > out.size()) out.resize(static_cast<size_t>(endPos), 0);
+            if (compressed) {
+                std::vector<char> audio(speech * 2);
+                if (!audio.empty()) {
+                    decoded.read(audio.data(), static_cast<std::streamsize>(audio.size()));
+                    const size_t copyN = static_cast<size_t>(std::min<uint64_t>(speech, sampleCap - p.start));
+                    for (size_t s = 0; s < copyN; ++s) {
+                        const uint16_t rawSample = uint16_t(uint8_t(audio[2 * s])) |
+                                                   (uint16_t(uint8_t(audio[2 * s + 1])) << 8);
+                        out[static_cast<size_t>(p.start + s)] = static_cast<int16_t>(rawSample);
+                    }
+                }
+            } else {
+                const size_t copyN = static_cast<size_t>(std::min<uint64_t>(p.length, sampleCap - p.start));
+                for (size_t s = 0; s < copyN; ++s)
+                    out[static_cast<size_t>(p.start + s)] = g711(d[p.offset + s], p.type);
+            }
+        }
+    }
+    return out;
+}
+
+// 4-tap Catmull-Rom 2x upsampler (8kHz int16 -> 16kHz float [-1, 1]).
+std::vector<float> upsample8kTo16k(const std::vector<int16_t> &in, size_t total8k) {
+    std::vector<float> out(total8k * 2, 0.0f);
+    if (in.empty() || total8k == 0) return out;
+    constexpr float scale = 1.0f / 32768.0f;
+    auto at = [&](size_t idx) -> float {
+        return idx < in.size() ? static_cast<float>(in[idx]) * scale : 0.0f;
+    };
+    for (size_t i = 0; i < total8k; ++i) {
+        const float y1 = at(i);
+        out[2 * i] = y1;
+        const float y0 = i > 0 ? at(i - 1) : y1;
+        const float y2 = (i + 1 < total8k) ? at(i + 1) : y1;
+        const float y3 = (i + 2 < total8k) ? at(i + 2) : y2;
+        const float mid = (-y0 + 9.0f * y1 + 9.0f * y2 - y3) * (1.0f / 16.0f);
+        out[2 * i + 1] = std::clamp(mid, -1.0f, 1.0f);
+    }
+    return out;
+}
+} // namespace
+
+std::optional<std::vector<std::vector<float>>> decodePacketRecordingPcm16k(
+    const fs::path &input, const fs::path &scratch, int maxDurationSec) {
+    std::ifstream in(input, std::ios::binary);
+    if (!in)
+        throw std::runtime_error("cannot open recording");
+    std::array<uint8_t, 4> magic{};
+    in.read(reinterpret_cast<char *>(magic.data()), magic.size());
+    if (!in || magic != signature)
+        return std::nullopt;
+    const auto size = fs::file_size(input);
+    if (size > 256ULL * 1024 * 1024)
+        invalid("unsupported recording size");
+    Bytes data(size);
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char *>(data.data()), static_cast<std::streamsize>(size)))
+        invalid("incomplete read");
+    auto tracks = parse(data);
+    uint64_t origin = UINT64_MAX;
+    for (const auto &track : tracks)
+        for (const auto &p : track)
+            origin = std::min(origin, p.captureMs);
+    const uint64_t sampleCap = maxDurationSec > 0
+        ? std::min<uint64_t>(maxSamples, static_cast<uint64_t>(maxDurationSec) * sampleRate)
+        : maxSamples;
+    std::vector<std::vector<int16_t>> tracks8k;
+    size_t maxLen8k = 0;
+    for (auto &track : tracks) {
+        if (track.empty()) continue;
+        position(track, origin);
+        tracks8k.push_back(renderTrackMemory(data, track, scratch, sampleCap));
+        maxLen8k = std::max(maxLen8k, tracks8k.back().size());
+    }
+    std::vector<std::vector<float>> channels16k;
+    channels16k.reserve(tracks8k.size());
+    for (const auto &t8 : tracks8k)
+        channels16k.push_back(upsample8kTo16k(t8, maxLen8k));
+    return channels16k;
+}
 } // namespace vr
