@@ -36,9 +36,17 @@ inline bool envFlag(const char* key, bool def = false) {
     if (!v || !*v)
         return def;
     std::string s(v);
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+        return def;
+    s = s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s == "1" || s == "true" || s == "yes" || s == "on";
+    if (s == "1" || s == "true" || s == "yes" || s == "on")
+        return true;
+    if (s == "0" || s == "false" || s == "no" || s == "off")
+        return false;
+    return def;
 }
 
 } // namespace env

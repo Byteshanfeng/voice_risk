@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7-labs
 FROM debian:bookworm-slim AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

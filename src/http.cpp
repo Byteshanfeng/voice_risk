@@ -92,18 +92,32 @@ void validateAudioPath(std::string_view path) {
             return c < 0x20 || c == 0x7f || c == '#' || c == '?';
         }))
         throw std::invalid_argument("invalid recording path");
+    std::error_code ec;
     if (!isObjectUri(path) && !path.empty() &&
-        (isAbsoluteAudioPath(path) || std::filesystem::is_regular_file(std::filesystem::path(path))) &&
+        (isAbsoluteAudioPath(path) || std::filesystem::is_regular_file(std::filesystem::path(path), ec)) &&
         !allowedLocalAudio(std::filesystem::path(path)))
         throw std::invalid_argument("invalid recording path");
     for (;;) {
         const auto separator = path.find_first_of("/\\");
-        if (path.substr(0, separator) == "..")
+        const auto seg = path.substr(0, separator);
+        if (seg == ".." || seg == ".")
             throw std::invalid_argument("invalid recording path");
         if (separator == std::string_view::npos)
             break;
         path.remove_prefix(separator + 1);
     }
+}
+
+std::string escapePromLabel(const std::string &v) {
+    std::string out;
+    out.reserve(v.size());
+    for (char c : v) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else out += c;
+    }
+    return out;
 }
 static_assert(std::atomic<bool>::is_always_lock_free);
 std::atomic<bool> httpStopRequested{false};
@@ -130,15 +144,28 @@ struct HttpSignals {
 } // namespace
 void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
     server.set_payload_max_length(64 * 1024);
+    server.set_read_timeout(15, 0);
+    server.set_write_timeout(30, 0);
+    server.set_keep_alive_timeout(10);
     const auto key = env::envOrDef("HTTP_API_KEY", "");
+    const bool allowUnauth = env::envFlag("HTTP_ALLOW_UNAUTHENTICATED", false);
     const auto expected = key.empty() ? std::optional<ApiKeyDigest>{} : apiKeyDigest(key);
-    server.set_pre_routing_handler([expected](const auto &req, auto &res) {
+    if (!expected && !allowUnauth) {
+        LOG_WARN("http", "HTTP_API_KEY is empty and HTTP_ALLOW_UNAUTHENTICATED!=1; /api/v1/* requests will be rejected with 401");
+    }
+    server.set_pre_routing_handler([expected, allowUnauth](const auto &req, auto &res) {
         auto& requestTrace = activeRequest();
         requestTrace.reset();
         requestTrace = std::make_unique<RequestTrace>(requestId(req));
         res.set_header("X-Request-Id", requestTrace->id);
-        if (!expected || !req.path.starts_with("/api/v1/") || authorized(req, *expected))
+        if (!req.path.starts_with("/api/v1/"))
             return httplib::Server::HandlerResponse::Unhandled;
+        if (!expected) {
+            if (allowUnauth)
+                return httplib::Server::HandlerResponse::Unhandled;
+        } else if (authorized(req, *expected)) {
+            return httplib::Server::HandlerResponse::Unhandled;
+        }
         res.set_header("WWW-Authenticate", "Bearer");
         res.set_header("Connection", "close");
         reply(res, 401, {{"error", "unauthorized"}});
@@ -195,6 +222,8 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
         if (limit == 0 || limit > 500)
             throw std::invalid_argument("invalid limit");
         const auto offset = number(req, "offset", 0);
+        if (offset > 10000)
+            throw std::invalid_argument("offset exceeds maximum (10000)");
         auto calls = queryCalls(req.get_param_value("caller_number"), req.get_param_value("callee_number"),
                                 req.get_param_value("call_id"), limit, offset,
                                 req.get_param_value("customer_type"),
@@ -202,7 +231,13 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
         reply(res, 200, {{"calls", std::move(calls)}});
     });
     server.Get(R"(/api/v1/calls/([^/]+)/transcript)", [](const auto &req, auto &res) {
-        auto t = Store().transcript(req.matches[1].str());
+        const auto callId = req.matches[1].str();
+        if (callId.empty() || callId.size() > 128 || callId.find('\0') != std::string::npos)
+            throw std::invalid_argument("invalid call_id");
+        const auto tid = req.get_param_value("transcript_id");
+        if (!tid.empty() && (tid.size() > 64 || tid.find('\0') != std::string::npos))
+            throw std::invalid_argument("invalid transcript_id");
+        auto t = Store().transcript(callId, tid);
         if (!t) {
             reply(res, 404, {{"error", "transcript not found"}});
             return;
@@ -221,11 +256,11 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
         body += "# HELP voice_risk_offline_tasks Offline task count by status\n";
         body += "# TYPE voice_risk_offline_tasks gauge\n";
         for (const auto &[k, v] : m.at("offline_tasks").items())
-            body += "voice_risk_offline_tasks{status=\"" + k + "\"} " + v.dump() + "\n";
+            body += "voice_risk_offline_tasks{status=\"" + escapePromLabel(k) + "\"} " + v.dump() + "\n";
         body += "# HELP voice_risk_call_labels_latest Latest call labels by customer_type\n";
         body += "# TYPE voice_risk_call_labels_latest gauge\n";
         for (const auto &[k, v] : m.at("call_labels_latest").items())
-            body += "voice_risk_call_labels_latest{customer_type=\"" + k + "\"} " + v.dump() + "\n";
+            body += "voice_risk_call_labels_latest{customer_type=\"" + escapePromLabel(k) + "\"} " + v.dump() + "\n";
         body += "# HELP voice_risk_call_transcripts_total Distinct transcribed calls\n";
         body += "# TYPE voice_risk_call_transcripts_total gauge\n";
         body += "voice_risk_call_transcripts_total " + m.at("call_transcripts_total").dump() + "\n";
@@ -244,7 +279,7 @@ void serveHttp() {
     // The signal handler only sets a flag. stop() and logging run on a normal
     // thread, and listen_after_bind() drains the HTTP worker pool before return.
     if (!server.bind_to_port(env::envOrDef("HTTP_HOST", "127.0.0.1"),
-                             std::stoi(env::envOrDef("HTTP_PORT", "8080"))))
+                             std::stoi(env::envOrDef("HTTP_PORT", "18090"))))
         throw std::runtime_error("HTTP listen failed");
     std::jthread shutdown([&](std::stop_token stop) {
         while (!stop.stop_requested()) {

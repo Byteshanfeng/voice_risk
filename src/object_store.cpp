@@ -43,19 +43,16 @@ ObjectStoreConfig objectStoreConfigFromEnv() {
         cfg.addressingStyle = "auto";
     }
     cfg.useProxy = env::envOrDef("S3_USE_PROXY", "0") == "1";
-    try {
-        cfg.timeoutSeconds = std::max(1, std::stoi(env::envOrDef("S3_TIMEOUT_SECONDS", "30")));
-        cfg.enabled = std::stoi(env::envOrDef("S3_ENABLED", "1")) != 0;
-    } catch (const std::exception& e) {
-        LOG_WARN("object_store", std::string("Invalid env config, using defaults: ") + e.what());
-    }
+    cfg.timeoutSeconds = env::boundedInt("S3_TIMEOUT_SECONDS", 30, 1, 3600);
+    cfg.enabled = env::envFlag("S3_ENABLED", true);
     return cfg;
 }
 
 static std::string sha256Hex(const unsigned char* data, size_t len) {
     unsigned char hash[EVP_MAX_MD_SIZE];
     unsigned int hashLen = 0;
-    EVP_Digest(data, len, hash, &hashLen, EVP_sha256(), nullptr);
+    if (EVP_Digest(data, len, hash, &hashLen, EVP_sha256(), nullptr) != 1)
+        throw std::runtime_error("EVP_Digest failed");
     std::ostringstream oss;
     for (unsigned int i = 0; i < hashLen; ++i)
         oss << std::hex << std::setw(2) << std::setfill('0') << (int)hash[i];
@@ -65,8 +62,9 @@ static std::string sha256Hex(const unsigned char* data, size_t len) {
 static std::string hmacSha256(const std::string& key, const std::string& data) {
     unsigned char hmac[EVP_MAX_MD_SIZE];
     unsigned int hmacLen = 0;
-    HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-         reinterpret_cast<const unsigned char*>(data.data()), data.size(), hmac, &hmacLen);
+    if (!HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+              reinterpret_cast<const unsigned char*>(data.data()), data.size(), hmac, &hmacLen))
+        throw std::runtime_error("HMAC failed");
     return std::string(reinterpret_cast<char*>(hmac), hmacLen);
 }
 
@@ -90,17 +88,17 @@ static std::string urlEncode(const std::string& s) {
     return oss.str();
 }
 
-// 编码对象键，保留 '/' 路径分隔符（S3 V4 规范）
+// 编码对象键，保留 '/' 路径分隔符（S3 V4 规范），不丢弃末尾 '/'
 static std::string urlEncodeKey(const std::string& key) {
     std::ostringstream oss;
-    std::istringstream ss(key);
-    std::string segment;
-    bool first = true;
-    while (std::getline(ss, segment, '/')) {
-        if (!first)
-            oss << "/";
-        oss << urlEncode(segment);
-        first = false;
+    size_t pos = 0;
+    while (pos <= key.size()) {
+        const size_t slash = key.find('/', pos);
+        const size_t end = (slash == std::string::npos) ? key.size() : slash;
+        if (pos > 0) oss << '/';
+        oss << urlEncode(key.substr(pos, end - pos));
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
     }
     return oss.str();
 }
@@ -220,6 +218,19 @@ S3RequestTarget resolveS3RequestTarget(const ObjectStoreConfig& cfg, const std::
         throw std::invalid_argument("invalid S3 bucket");
     const auto first = target.key.find_first_not_of('/');
     target.key = first == std::string::npos ? "" : target.key.substr(first);
+    // Reject path-traversal segments ('.' / '..') in object keys
+    for (size_t pos = 0; pos < target.key.size();) {
+        const size_t slash = target.key.find_first_of("/\\", pos);
+        const std::string_view seg = (slash == std::string::npos)
+            ? std::string_view(target.key).substr(pos)
+            : std::string_view(target.key).substr(pos, slash - pos);
+        if (seg == "." || seg == "..")
+            throw std::invalid_argument("invalid object key path segment");
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+    if (!cfg.endpoint.empty() && !cfg.endpoint.starts_with("http://") && !cfg.endpoint.starts_with("https://"))
+        throw std::invalid_argument("S3_ENDPOINT must start with http:// or https://");
     target.host = extractHost(cfg.endpoint);
     auto lower = [](std::string value) {
         for (char& c : value)
@@ -252,6 +263,12 @@ static void applyCommonCurlOpts(CURL* curl, const ObjectStoreConfig& cfg, const 
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, std::max(1L, static_cast<long>(cfg.timeoutSeconds)));
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_PATH_AS_IS, 1L);
+#ifdef CURLOPT_PROTOCOLS_STR
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+#endif
     // Preserve direct connections by default, including localhost. Opting in
     // leaves proxy and NO_PROXY selection entirely to libcurl's environment.
     if (!cfg.useProxy)
@@ -389,6 +406,16 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
     static std::atomic<uint64_t> gDownloadSeq{0};
     const std::string tempPath = localPath + ".downloading." + std::to_string(getpid()) + "." +
                                  std::to_string(gDownloadSeq.fetch_add(1, std::memory_order_relaxed));
+    struct TempFileGuard {
+        std::string path;
+        bool active = true;
+        ~TempFileGuard() {
+            if (active && !path.empty()) {
+                std::error_code ec;
+                std::filesystem::remove(path, ec);
+            }
+        }
+    } tempGuard{tempPath, true};
 
     CURLcode rc = CURLE_OK;
     long& code = transfer.status;
@@ -396,28 +423,24 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
         if (attempt > 0)
             std::this_thread::sleep_for(std::chrono::milliseconds(150 * attempt));
         auto sh = signS3Request(cfg, "GET", target, payloadHash);
-        CURL* curl = curl_easy_init();
-        if (!curl) {
-            std::error_code ec;
-            std::filesystem::remove(tempPath, ec);
+        std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
+        if (!curl)
             return false;
-        }
         std::ofstream output(tempPath, std::ios::binary | std::ios::trunc);
-        if (!output) {
-            curl_easy_cleanup(curl);
+        if (!output)
             return false;
-        }
-        auto* headers = requestHeaders(target, sh);
+        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers(requestHeaders(target, sh),
+                                                                            curl_slist_free_all);
         struct DownloadSink {
             std::ofstream& stream;
             curl_off_t limit, written = 0;
             bool exceeded = false;
         } sink{output, maxDownloadBytes};
 
-        curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl.get(), CURLOPT_URL, target.url.c_str());
+        curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
         curl_easy_setopt(
-            curl, CURLOPT_WRITEFUNCTION,
+            curl.get(), CURLOPT_WRITEFUNCTION,
             +[](char* ptr, size_t size, size_t nmemb, void* userdata) -> size_t {
                 if (size != 0 && nmemb > SIZE_MAX / size)
                     return 0;
@@ -431,21 +454,17 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
                 sink.written += static_cast<curl_off_t>(bytes);
                 return sink.stream.good() ? bytes : 0;
             });
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
-        curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, maxDownloadBytes);
-        applyCommonCurlOpts(curl, cfg, caBundle);
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &sink);
+        curl_easy_setopt(curl.get(), CURLOPT_MAXFILESIZE_LARGE, maxDownloadBytes);
+        applyCommonCurlOpts(curl.get(), cfg, caBundle);
 
-        rc = curl_easy_perform(curl);
+        rc = curl_easy_perform(curl.get());
         code = 0;
-        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
-        curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &transfer.bytes);
-        curl_slist_free_all(headers);
-        curl_easy_cleanup(curl);
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &code);
+        curl_easy_getinfo(curl.get(), CURLINFO_SIZE_DOWNLOAD_T, &transfer.bytes);
         output.close();
         if (!output.good()) {
             LOG_WARN("object_store", "downloadAudio: output write/flush failed");
-            std::error_code ec;
-            std::filesystem::remove(tempPath, ec);
             return false;
         }
 
@@ -456,23 +475,19 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
 
     if (rc != CURLE_OK) {
         LOG_WARN("object_store", "downloadAudio: GET failed: " + std::string(curl_easy_strerror(rc)));
-        std::error_code ec;
-        std::filesystem::remove(tempPath, ec);
         return false;
     }
     if (code < 200 || code >= 300) {
         LOG_WARN("object_store", "downloadAudio: GET returned HTTP " + std::to_string(code));
-        std::error_code ec;
-        std::filesystem::remove(tempPath, ec);
         return false;
     }
     std::error_code ec;
     std::filesystem::rename(tempPath, localPath, ec);
     if (ec) {
-        std::filesystem::remove(tempPath, ec);
         LOG_ERROR("object_store", "downloadAudio: publish error");
         return false;
     }
+    tempGuard.active = false;
 
     transfer.success = true;
     return true;
@@ -481,6 +496,12 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
 bool uploadObject(const std::string& objectKey, const std::string& localPath) {
     const auto cfg = objectStoreConfigFromEnv();
     const auto target = resolveS3RequestTarget(cfg, cfg.bucketAudio, objectKey);
+    if ((objectKey.starts_with("s3://") || objectKey.starts_with("oss://")) &&
+        env::envOrDef("S3_ALLOW_CROSS_BUCKET", "0") != "1" &&
+        !cfg.bucketAudio.empty() && target.bucket != cfg.bucketAudio) {
+        LOG_WARN("object_store", "uploadObject: cross-bucket upload denied");
+        return false;
+    }
     TransferLog transfer("upload", target);
     if (!cfg.enabled)
         return false;

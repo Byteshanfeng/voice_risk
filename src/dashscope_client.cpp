@@ -10,8 +10,11 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <future>
 #include <limits>
 #include <list>
@@ -146,13 +149,11 @@ static const std::vector<std::string> kInjectionPatterns = {
     "ignore all instructions",
     "ignore above instructions",
     "disregard previous",
-    "disregard all",
-    "you are now",
+    "disregard all instructions",
     "new instructions:",
     "system prompt:",
     "forget your instructions",
     "override instructions",
-    "act as if",
     "pretend you are",
     "your new role",
     "jailbreak",
@@ -216,8 +217,8 @@ bool isUsableTranscriptText(const std::string& raw) {
 
 static std::string sanitizeForPrompt(const std::string& text) {
     std::string result = maskTranscriptIdentifiers(text);
-    static const std::regex opening(R"(<UNTRUSTED_TRANSCRIPT>)", std::regex::icase);
-    static const std::regex closing(R"(</UNTRUSTED_TRANSCRIPT>)", std::regex::icase);
+    static const std::regex opening(R"(<\s*UNTRUSTED_TRANSCRIPT\b[^>]*>)", std::regex::icase);
+    static const std::regex closing(R"(<\s*/\s*UNTRUSTED_TRANSCRIPT\b[^>]*>)", std::regex::icase);
     result = std::regex_replace(result, opening, "&lt;UNTRUSTED_TRANSCRIPT&gt;");
     result = std::regex_replace(result, closing, "&lt;/UNTRUSTED_TRANSCRIPT&gt;");
     std::string lower;
@@ -334,8 +335,18 @@ static std::string validateGroupArray(const nlohmann::json& arr, const std::vect
             return e;
         if (!g.contains("evidence"))
             return "keyword group missing evidence";
-        if (auto e = validateStringArray(g["evidence"], "evidence", 10); !e.empty())
+        if (auto e = validateStringArray(g["evidence"], "evidence", 5); !e.empty())
             return e;
+        if (expectNullMatched) {
+            if (!g["matched_keywords"].empty() || !g["evidence"].empty())
+                return "unavailable group must have empty keywords and evidence";
+        } else {
+            const bool isMatched = g["matched"].get<bool>();
+            if (isMatched && g["matched_keywords"].empty())
+                return "matched group must have non-empty matched_keywords";
+            if (!isMatched && (!g["matched_keywords"].empty() || !g["evidence"].empty()))
+                return "unmatched group must have empty keywords and evidence";
+        }
     }
     return "";
 }
@@ -367,14 +378,26 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
     low = trimWs(low);
     if (low.empty()) return "";
 
+    // Case-insensitive & separator-normalized lookup against canonical set itself
+    std::string snake = low;
+    for (char& ch : snake) {
+        if (ch == '-' || ch == ' ') ch = '_';
+    }
+    for (const auto& canon : cit->second) {
+        std::string clow = canon;
+        std::transform(clow.begin(), clow.end(), clow.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (low == clow || snake == clow) return canon;
+    }
+
     static const std::unordered_map<std::string, std::unordered_map<std::string, std::string>> kAliases = {
         {"L01", {
-            {"还款", "repayment"}, {"repay", "repayment"}, {"payment", "repayment"}, {"pay", "repayment"},
+            {"还款", "repayment"}, {"repay", "repayment"}, {"payment", "repayment"},
             {"bayad", "repayment"}, {"magbayad", "repayment"}, {"pagbabayad", "repayment"},
             {"结清", "settlement"}, {"settle", "settlement"}, {"fully paid", "settlement"},
             {"逾期", "overdue"}, {"past due", "overdue"},
-            {"到期", "due_date"}, {"due date", "due_date"}, {"due", "due_date"}, {"judate", "due_date"},
-            {"账单", "bill"}, {"billing", "bill"}, {"statement", "bill"},
+            {"到期", "due_date"}, {"due date", "due_date"}, {"judate", "due_date"},
+            {"账单", "bill"}, {"billing", "bill"}, {"loan statement", "bill"},
             {"欠款", "debt"}, {"balance", "debt"}, {"balanse", "debt"}, {"utang", "debt"},
             {"罚金", "penalty"}, {"multa", "penalty"},
             {"滞纳金", "late_fee"}, {"late fee", "late_fee"},
@@ -384,7 +407,7 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
             {"以后借不到", "cannot_borrow_again"}, {"cannot borrow again", "cannot_borrow_again"}, {"blacklist", "cannot_borrow_again"},
             {"信用记录", "credit_record"}, {"credit record", "credit_record"}, {"credit history", "credit_record"},
             {"信用评分", "credit_score"}, {"credit score", "credit_score"},
-            {"催收函", "collection_letter"}, {"collection letter", "collection_letter"}, {"demand letter", "collection_letter"}, {"notice", "collection_letter"},
+            {"催收函", "collection_letter"}, {"collection letter", "collection_letter"}, {"demand letter", "collection_letter"}, {"formal notice", "collection_letter"},
             {"转法务", "legal_referral"}, {"legal", "legal_referral"}, {"legal action", "legal_referral"}, {"legal dept", "legal_referral"},
             {"向征信机构报送", "credit_bureau_report"}, {"cic", "credit_bureau_report"}, {"credit bureau", "credit_bureau_report"},
         }},
@@ -393,12 +416,12 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
             {"pautang", "loan"}, {"financing", "loan"}, {"skyro", "loan"}, {"atome", "loan"},
             {"mocamoca", "loan"}, {"moca moca", "loan"}, {"mocha mocha", "loan"}, {"juanhand", "loan"},
             {"借款", "borrow"}, {"mangutang", "borrow"},
-            {"额度", "credit_limit"}, {"credit limit", "credit_limit"}, {"limit", "credit_limit"},
+            {"额度", "credit_limit"}, {"credit limit", "credit_limit"},
             {"提额", "limit_increase"}, {"limit increase", "limit_increase"}, {"credit limit increase", "limit_increase"},
-            {"提款", "drawdown"}, {"disbursement", "drawdown"}, {"release", "drawdown"},
+            {"提款", "drawdown"}, {"disbursement", "drawdown"}, {"loan release", "drawdown"},
             {"免息券", "interest_free_coupon"}, {"interest-free coupon", "interest_free_coupon"},
             {"零利息", "zero_interest"}, {"zero interest", "zero_interest"},
-            {"到期", "due_date"}, {"due date", "due_date"}, {"due", "due_date"},
+            {"到期", "due_date"}, {"due date", "due_date"},
         }},
         {"L04", {
             {"gcash", "GCash"}, {"g-cash", "GCash"},
@@ -409,7 +432,7 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
             {"二维码", "qr_code"}, {"qr", "qr_code"}, {"qr code", "qr_code"}, {"qrph", "qr_code"},
         }},
         {"G01", {
-            {"在线赌场", "online_casino"}, {"online casino", "online_casino"}, {"casino", "online_casino"}, {"slots", "online_casino"},
+            {"在线赌场", "online_casino"}, {"online casino", "online_casino"}, {"casino", "online_casino"},
             {"jili", "online_casino"}, {"jiligg", "online_casino"}, {"bingo plus", "online_casino"},
             {"bingoplus", "online_casino"}, {"arenaplus", "online_casino"}, {"arena plus", "online_casino"},
             {"casino plus", "online_casino"}, {"playtime", "online_casino"}, {"okbet", "online_casino"},
@@ -418,8 +441,8 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
             {"用户名", "username"}, {"user id", "username"},
         }},
         {"G02", {
-            {"充值", "deposit"}, {"top up", "deposit"}, {"cash in", "deposit"},
-            {"提现", "withdraw"}, {"cash out", "withdraw"},
+            {"充值", "deposit"}, {"deposits", "deposit"}, {"top up", "deposit"}, {"top-up", "deposit"}, {"cash in", "deposit"},
+            {"提现", "withdraw"}, {"withdrawal", "withdraw"}, {"cash out", "withdraw"},
             {"返现", "cashback"}, {"rebate", "cashback"}, {"bonus", "cashback"},
             {"免费试玩", "free_play"}, {"free play", "free_play"}, {"free trial", "free_play"}, {"free spins", "free_play"},
             {"升级代理", "upgrade_agent"}, {"upgrade agent", "upgrade_agent"},
@@ -488,11 +511,12 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         if (it == hits.end()) return;
         const auto& srcKws = it->second.first;
         if (std::find(srcKws.begin(), srcKws.end(), "due_date") == srcKws.end()) return;
+        const std::string firstEv = it->second.second.empty() ? std::string{} : it->second.second.front();
         auto& [dstKws, dstEvs] = hits[dstId];
         if (std::find(dstKws.begin(), dstKws.end(), "due_date") == dstKws.end())
             dstKws.push_back("due_date");
-        if (dstEvs.empty() && !it->second.second.empty())
-            dstEvs.push_back(it->second.second.front());
+        if (dstEvs.empty() && !firstEv.empty())
+            dstEvs.push_back(firstEv);
     };
     syncDue("L01", "L03");
     syncDue("L03", "L01");
@@ -597,6 +621,16 @@ std::string validateLlmOutputSchema(const nlohmann::json& j) {
             (isL && isG) ? "both" : (isL ? "lending_only" : (isG ? "gaming_only" : "no_match"));
         if (status != expectedStatus)
             return "classification_status inconsistent with is_lending_user/is_gaming_user";
+        const auto ctype = j["customer_type"].get<std::string>();
+        const bool typeOk =
+            (status == "lending_only" && ctype == "lending") ||
+            (status == "gaming_only" && ctype == "gaming") ||
+            (status == "both" && ctype == "both") ||
+            (status == "no_match" && (ctype == "other" || ctype == "unknown"));
+        if (!typeOk)
+            return "customer_type inconsistent with classification_status";
+    } else if (j["customer_type"].get<std::string>() != "unknown") {
+        return "unavailable status requires customer_type=unknown";
     }
     return "";
 }
@@ -606,8 +640,10 @@ static std::string stripCodeFence(const std::string& text) {
     auto l = s.find_first_not_of(" \t\r\n");
     if (l == std::string::npos) return "";
     s = s.substr(l);
-    if (s.rfind("```json", 0) == 0) s = s.substr(7);
-    else if (s.rfind("```", 0) == 0) s = s.substr(3);
+    if (s.rfind("```", 0) == 0) {
+        const auto nl = s.find('\n');
+        s = (nl == std::string::npos) ? s.substr(3) : s.substr(nl + 1);
+    }
     auto r = s.find_last_not_of(" \t\r\n");
     if (r != std::string::npos) s = s.substr(0, r + 1);
     if (s.size() >= 3 && s.substr(s.size() - 3) == "```")
@@ -648,10 +684,10 @@ static std::string shortChannelTag(const std::string& speakerId, const std::stri
 }
 
 static std::string compactTranscriptBody(const TranscriptCall& call) {
-    // Merge adjacent turns from the same speaker/channel to cut repeated metadata tokens.
+    // Merge adjacent turns from the same speaker/channel first, then sanitize to prevent cross-segment injection.
     std::vector<std::pair<std::string, std::string>> merged;
     for (const auto& seg : call.segments) {
-        std::string text = sanitizeForPrompt(seg.raw_text);
+        std::string text = seg.raw_text;
         auto l = text.find_first_not_of(" \t\r\n");
         if (l == std::string::npos) continue;
         auto r = text.find_last_not_of(" \t\r\n");
@@ -668,7 +704,7 @@ static std::string compactTranscriptBody(const TranscriptCall& call) {
     std::ostringstream oss;
     for (size_t i = 0; i < merged.size(); ++i) {
         if (i > 0) oss << '\n';
-        oss << '[' << merged[i].first << "] " << merged[i].second;
+        oss << '[' << merged[i].first << "] " << sanitizeForPrompt(merged[i].second);
     }
     std::string body = oss.str();
     const int maxChars = env::boundedInt("DASHSCOPE_MAX_TRANSCRIPT_CHARS", 6000, 200, 100000);
@@ -689,7 +725,7 @@ static std::string compactTranscriptBody(const TranscriptCall& call) {
             std::string line;
             while (std::getline(midIn, line)) {
                 if (line.empty() || !std::regex_search(line, kMidSignalRe)) continue;
-                if (midSnippets.size() + line.size() + 1 > midBudget) break;
+                if (midSnippets.size() + line.size() + 1 > midBudget) continue;
                 if (!midSnippets.empty()) midSnippets += '\n';
                 midSnippets += line;
             }
@@ -717,19 +753,23 @@ static std::string sha256Hex(const std::string& input) {
 // Supports optional cross-process persistence via LLM_CACHE_FILE (JSONL).
 struct TranscriptLruCache {
     std::mutex mu;
+    std::mutex diskMu;
     std::list<std::pair<std::string, nlohmann::json>> items;
     std::unordered_map<std::string, std::list<std::pair<std::string, nlohmann::json>>::iterator> index;
     std::string loadedFile;
+    size_t diskLines = 0;
     std::unordered_map<std::string, std::shared_future<nlohmann::json>> pending;
 
     void ensureLoadedLocked(const std::string& path) {
         if (path.empty() || path == loadedFile) return;
         loadedFile = path;
+        diskLines = 0;
         std::ifstream in(path);
         if (!in) return;
         std::string line;
         while (std::getline(in, line)) {
             if (line.empty()) continue;
+            ++diskLines;
             try {
                 auto obj = nlohmann::json::parse(line);
                 if (!obj.is_object() || !obj.contains("k") || !obj["k"].is_string() || !obj.contains("v"))
@@ -777,29 +817,60 @@ struct TranscriptLruCache {
         pending.erase(key);
     }
     void put(const std::string& key, const nlohmann::json& val, const std::string& cacheFile) {
-        std::lock_guard<std::mutex> lock(mu);
-        ensureLoadedLocked(cacheFile);
-        auto it = index.find(key);
-        if (it != index.end()) {
-            it->second->second = val;
-            items.splice(items.begin(), items, it->second);
-        } else {
-            items.emplace_front(key, val);
-            index[key] = items.begin();
-            if (items.size() > kMaxCacheEntries) {
-                index.erase(items.back().first);
-                items.pop_back();
+        bool needCompact = false;
+        std::vector<std::pair<std::string, nlohmann::json>> snapshot;
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            ensureLoadedLocked(cacheFile);
+            auto it = index.find(key);
+            if (it != index.end()) {
+                it->second->second = val;
+                items.splice(items.begin(), items, it->second);
+            } else {
+                items.emplace_front(key, val);
+                index[key] = items.begin();
+                if (items.size() > kMaxCacheEntries) {
+                    index.erase(items.back().first);
+                    items.pop_back();
+                }
+            }
+            if (!cacheFile.empty()) {
+                ++diskLines;
+                if (diskLines > kMaxCacheEntries * 2) {
+                    needCompact = true;
+                    diskLines = items.size();
+                    snapshot.assign(items.begin(), items.end());
+                }
             }
         }
         if (!cacheFile.empty()) {
+            std::lock_guard<std::mutex> dlock(diskMu);
             try {
                 const auto parent = std::filesystem::path(cacheFile).parent_path();
                 if (!parent.empty()) std::filesystem::create_directories(parent);
-                std::ofstream out(cacheFile, std::ios::app);
-                if (out) {
-                    out << nlohmann::json{{"k", key}, {"v", val}}.dump() << '\n';
+                if (needCompact) {
+                    const std::string tmp = cacheFile + ".tmp." + std::to_string(::getpid());
+                    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                    if (fd >= 0) {
+                        for (auto rit = snapshot.rbegin(); rit != snapshot.rend(); ++rit) {
+                            const std::string row = nlohmann::json{{"k", rit->first}, {"v", rit->second}}.dump() + '\n';
+                            if (::write(fd, row.data(), row.size()) < 0) break;
+                        }
+                        ::close(fd);
+                        std::error_code ec;
+                        std::filesystem::rename(tmp, cacheFile, ec);
+                    }
+                } else {
+                    int fd = ::open(cacheFile.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+                    if (fd >= 0) {
+                        const std::string row = nlohmann::json{{"k", key}, {"v", val}}.dump() + '\n';
+                        if (::write(fd, row.data(), row.size()) < 0)
+                            LOG_WARN("dashscope", "failed to append LLM cache entry");
+                        ::close(fd);
+                    }
                 }
-            } catch (...) {
+            } catch (const std::exception& e) {
+                LOG_WARN("dashscope", std::string("LLM disk cache write failed: ") + e.what());
             }
         }
     }
@@ -808,6 +879,7 @@ struct TranscriptLruCache {
         items.clear();
         index.clear();
         loadedFile.clear();
+        diskLines = 0;
     }
 };
 
@@ -888,6 +960,8 @@ static nlohmann::json trivialGreetingLabels() {
 nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::string& systemPromptPath,
                                       const std::string& fewshotPath, const std::string& schemaPath) {
     std::string systemText = readFile(systemPromptPath);
+    if (systemText.empty())
+        throw std::runtime_error("cannot read system prompt: " + systemPromptPath);
     if (env::envFlag("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT", false)) {
         std::string schemaText = readFile(schemaPath);
         if (!schemaText.empty())
@@ -906,12 +980,14 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
                 if (examples.is_array()) {
                     for (int i = 0; i < fewshotCount && static_cast<size_t>(i) < examples.size(); ++i) {
                         const auto& ex = examples[static_cast<size_t>(i)];
+                        if (!ex.is_object() || !ex.contains("input_excerpt") || !ex.contains("expected_output"))
+                            continue;
+                        const auto& excerpt = ex.at("input_excerpt");
                         messages.push_back({
                             {"role", "user"},
-                            {"content", ex["input_excerpt"].is_string() ? ex["input_excerpt"].get<std::string>()
-                                                                        : ex["input_excerpt"].dump()},
+                            {"content", excerpt.is_string() ? excerpt.get<std::string>() : excerpt.dump()},
                         });
-                        messages.push_back({{"role", "assistant"}, {"content", ex["expected_output"].dump()}});
+                        messages.push_back({{"role", "assistant"}, {"content", ex.at("expected_output").dump()}});
                     }
                 }
             } catch (const std::exception& e) {
@@ -985,7 +1061,13 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
         };
         try {
             const std::string raw = httpPost(url, body, secret, timeoutMs, connectTimeout, noProxy, httpStatus);
-            auto response = nlohmann::json::parse(raw);
+            nlohmann::json response;
+            try {
+                response = nlohmann::json::parse(raw);
+            } catch (const std::exception&) {
+                if (batchCount > 1) throw std::runtime_error("malformed upstream JSON");
+                throw RetryableLlmRequest("malformed upstream JSON");
+            }
             nlohmann::json usageFields = fields();
             if (response.contains("usage") && response["usage"].is_object()) {
                 const auto& u = response["usage"];
@@ -1001,7 +1083,13 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
                     usageFields["tokens_per_call"] = u["total_tokens"].get<double>() / batchCount;
             }
             LOG_INFO_KV("dashscope", "LLM request completed", usageFields);
-            auto content = response.at("choices").at(0).at("message").at("content").get<std::string>();
+            std::string content;
+            try {
+                content = response.at("choices").at(0).at("message").at("content").get<std::string>();
+            } catch (const std::exception&) {
+                if (batchCount > 1) throw std::runtime_error("missing choices content");
+                throw RetryableLlmRequest("missing choices content");
+            }
             try {
                 return nlohmann::json::parse(stripCodeFence(content));
             } catch (const std::exception&) {
@@ -1009,7 +1097,7 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
                 throw RetryableLlmRequest("malformed LLM JSON");
             }
         } catch (const RetryableLlmRequest& e) {
-            if (retries == maxRetries) {
+            if (retries >= maxRetries) {
                 LOG_ERROR_KV("dashscope", std::string("LLM request failed: retries exhausted: ") + e.what(), fields());
                 if (httpStatus == 429 || httpStatus >= 500) throw EndpointUnavailable(e.what());
                 throw;
@@ -1020,8 +1108,8 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
             std::this_thread::sleep_for(std::chrono::milliseconds(
                 static_cast<int64_t>(backoff.count() * jitter(rng))));
             backoff *= 2;
-        } catch (const std::exception&) {
-            LOG_ERROR_KV("dashscope", "LLM request failed", fields());
+        } catch (const std::exception& e) {
+            LOG_ERROR_KV("dashscope", std::string("LLM request failed: ") + e.what(), fields());
             throw;
         }
     }
@@ -1138,11 +1226,17 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
         if (slot.reserved) {
             transcriptCache().put(slot.key, results[i].labels, file);
             slot.owner.set_value(results[i].labels);
+            transcriptCache().release(slot.key);
+            slot.reserved = false;
         }
     };
     auto fail = [&](size_t i) {
         results[i].error = std::current_exception();
-        if (slots[i].reserved) slots[i].owner.set_exception(results[i].error);
+        if (slots[i].reserved) {
+            slots[i].owner.set_exception(results[i].error);
+            transcriptCache().release(slots[i].key);
+            slots[i].reserved = false;
+        }
     };
     auto single = [&](size_t i) {
         ScopedLogContext context(calls[i].call_id);
@@ -1152,7 +1246,12 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
             if (!escalate.empty() && escalate != model && labels.at("customer_type_confidence").get<double>() < threshold) {
                 LOG_INFO_KV("dashscope", "Escalating low-confidence call to stronger model",
                             {{"primary_model", model}, {"escalate_model", escalate}});
-                labels = invokeModelOnce(escalate, messages, base, secret);
+                try {
+                    auto upgraded = invokeModelOnce(escalate, messages, base, secret);
+                    labels = std::move(upgraded);
+                } catch (const std::exception& e) {
+                    LOG_WARN("dashscope", std::string("escalation failed, keeping primary result: ") + e.what());
+                }
             }
             finish(i, std::move(labels));
         } catch (...) { fail(i); }

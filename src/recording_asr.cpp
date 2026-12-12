@@ -235,17 +235,19 @@ Json transcribeRecordingAudio(const fs::path &audio, const fs::path &temp, int c
         for (const auto &item : result.segments) {
             Segment s;
             s.raw_text = item.at("text");
-            s.start_ms = item.at("offsets").at("from");
-            s.end_ms = item.at("offsets").at("to");
+            s.start_ms = std::max<int64_t>(0, item.at("offsets").at("from").get<int64_t>());
+            s.end_ms = std::max(s.start_ms, item.at("offsets").at("to").get<int64_t>());
             s.speaker_id = "channel-" + std::to_string(i);
             s.speaker_role = "unknown";
             s.speaker_role_confidence = 0.f;
-            s.asr_confidence = result.average_confidence;
+            s.asr_confidence = std::isfinite(result.average_confidence)
+                ? std::clamp(result.average_confidence, 0.f, 1.f) : 1.f;
             if (item.contains("words") && !item["words"].empty()) {
                 double sum = 0;
                 for (const auto &w : item["words"])
                     sum += w.at("probability").get<double>();
-                s.asr_confidence = static_cast<float>(sum / item["words"].size());
+                const float avg = static_cast<float>(sum / item["words"].size());
+                s.asr_confidence = std::isfinite(avg) ? std::clamp(avg, 0.f, 1.f) : 1.f;
             }
             segments.push_back(std::move(s));
         }

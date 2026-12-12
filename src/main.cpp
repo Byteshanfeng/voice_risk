@@ -241,6 +241,15 @@ int main(int argc, char **argv) {
                                 // signal arrives during ASR. Consumers drain it.
                                 if (!stage->push({std::move(prepared), *task, heartbeat}))
                                     throw std::runtime_error("label queue closed before handoff");
+                            } catch (const SqlError& e) {
+                                db.reset();
+                                try {
+                                    db.emplace();
+                                    failTask(*db, *task, e.what());
+                                } catch (...) {
+                                    db.reset();
+                                }
+                                throw;
                             } catch (const std::exception& e) {
                                 failTask(*db, *task, e.what());
                                 throw;

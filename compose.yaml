@@ -71,10 +71,14 @@ services:
     <<: *app
     mem_limit: 512m
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["http"]
     environment:
       <<: [*db-connection, *logging-env]
-      HTTP_API_KEY: ${HTTP_API_KEY:-}
+      HTTP_API_KEY: ${HTTP_API_KEY:?Set HTTP_API_KEY in .env}
       AUDIO_LOCAL_ROOT: /recordings
     volumes:
       - *recordings
@@ -94,6 +98,10 @@ services:
     mem_limit: 8g
     stop_grace_period: 5m
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["offline-worker"]
     env_file: .env
     environment:

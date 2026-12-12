@@ -94,13 +94,13 @@ void schemaAndMasking() {
     check(validateLlmOutputSchema(unavailableLabels("empty_transcript")).empty(),
           "unavailableLabels passes schema validation");
 
-    // Canonical keyword whitelist normalization & due-date dual-group sync
+    // Canonical keyword whitelist normalization (case-insensitive & separator-normalized) & due_date sync
     const Json nonCanon = {
         {"t", "both"},
         {"c", 0.91},
         {"h", Json::array({
-            {{"g", "L01"}, {"k", Json::array({"逾期", "due date", "bogus_kw"})}, {"e", Json::array({"past due today"})}},
-            {{"g", "L03"}, {"k", Json::array({"lending"})}, {"e", Json::array({"MocaMoca"})}},
+            {{"g", "L01"}, {"k", Json::array({"Overdue", " due_date ", "bogus_kw"})}, {"e", Json::array({"past due today"})}},
+            {{"g", "L03"}, {"k", Json::array({"LOAN"})}, {"e", Json::array({"MocaMoca"})}},
             {{"g", "G01"}, {"k", Json::array({"Jili"})}, {"e", Json::array({"Sa July GG"})}},
         })},
     };
@@ -229,7 +229,8 @@ void pureLlmPipeline() {
         res.set_content(completion.dump(), "application/json");
     });
     LocalHttpListener batchListener(batchServer);
-    const auto cachePath = (std::filesystem::temp_directory_path() / "voice_risk_mvp_test_cache.jsonl").string();
+    const auto cachePath = (std::filesystem::temp_directory_path() /
+                            ("voice_risk_mvp_test_cache_" + std::to_string(::getpid()) + ".jsonl")).string();
     std::filesystem::remove(cachePath);
     clearLlmTranscriptCache();
     setenv("DASHSCOPE_BASE_URL", batchListener.url().c_str(), 1);
@@ -300,7 +301,7 @@ void evaluateTokens(int size) {
 
 void batchSafety() {
     const Json unknown = {{"t", "unknown"}, {"h", Json::array()}, {"c", 0.91}};
-    const Json good = Json::parse(R"({"id":0,"t":"lending","h":[{"g":"L03","k":["贷款"],"e":["loan approved"]}],"c":0.96})");
+    const Json good = Json::parse(R"({"id":0,"t":"lending","h":[{"g":"L03","k":["loan"],"e":["loan approved"]}],"c":0.96})");
     std::atomic<int> singles{0}, batches{0}, shared{0}, authErrors{0};
     std::atomic<bool> batchNoReasoning{false}, singleNoReasoning{false};
     httplib::Server server;
@@ -324,8 +325,8 @@ void batchSafety() {
             low["id"] = 3;
             low["c"] = 0.32;
             const auto conflicting = Json::parse(R"({"id":5,"t":"lending","c":0.96,"h":[
-                {"g":"L01","k":["利息"],"e":["zero interest"]},
-                {"g":"L03","k":["零利息"],"e":["zero interest"]}]})");
+                {"g":"L01","k":["interest"],"e":["zero interest"]},
+                {"g":"L03","k":["zero_interest"],"e":["zero interest"]}]})");
             auto missingLoan = unknown;
             missingLoan["id"] = 6;
             const auto incomplete = Json::parse(R"({"id":7,"t":"gaming","c":0.95,"h":[
@@ -439,7 +440,7 @@ void modelRetries() {
     });
     server.Post("/timeout/chat/completions", [&](const auto &, auto &res) {
         if (timeoutRequests++ == 0)
-            std::this_thread::sleep_for(std::chrono::milliseconds(450));
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
         res.set_content(completion.dump(), "application/json");
     });
     server.Post("/unavailable/chat/completions", [&](const auto &, auto &res) {
@@ -475,7 +476,7 @@ void modelRetries() {
     check(failsWith("/unavailable", "HTTP 503 ") && unavailableRequests == 2, "retry budget is enforced");
 
     setenv("DASHSCOPE_BASE_URL", (listener.url() + "/timeout").c_str(), 1);
-    setenv("DASHSCOPE_TIMEOUT_SECONDS", "0.1", 1);
+    setenv("DASHSCOPE_TIMEOUT_SECONDS", "0.3", 1);
     check(inferWithLlm(call) == expectedLabel && timeoutRequests == 2, "timeout retried with fractional timeout");
 }
 
@@ -506,6 +507,14 @@ void httpHardening() {
     auto badLimit = client.Get("/api/v1/calls?limit=9999", hdr);
     check(badLimit && badLimit->status == 400, "excessive limit rejected");
     unsetenv("HTTP_API_KEY");
+    unsetenv("HTTP_ALLOW_UNAUTHENTICATED");
+    httplib::Server closedServer;
+    configureHttp(closedServer, [&](const std::string &, const std::string &, const std::string &, unsigned, unsigned,
+                                    const std::string &, const std::string &) { return Json::array(); });
+    LocalHttpListener closedListener(closedServer);
+    httplib::Client closedClient("127.0.0.1", closedListener.port);
+    auto closedRes = closedClient.Get("/api/v1/calls");
+    check(closedRes && closedRes->status == 401, "API fails closed when HTTP_API_KEY is unset");
 }
 
 struct Fixture {
@@ -605,18 +614,27 @@ void integration() {
 
 int main(int argc, char **argv) {
     try {
-        loadEnvironment();
         if (argc == 3 && std::string(argv[1]) == "--token-eval") {
+            loadEnvironment();
             evaluateTokens(std::stoi(argv[2]));
             return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--mysql") {
+            loadEnvironment();
             integration();
         } else if (argc == 2 && std::string(argv[1]) == "--core") {
+            unsetenv("DASHSCOPE_FEWSHOT_COUNT");
+            unsetenv("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT");
+            unsetenv("LLM_SKIP_TRIVIAL_GREETING");
+            unsetenv("LLM_CACHE_FILE");
             runObjectStoreTargetTests();
             schemaAndMasking();
             pureLlmPipeline();
         } else {
+            unsetenv("DASHSCOPE_FEWSHOT_COUNT");
+            unsetenv("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT");
+            unsetenv("LLM_SKIP_TRIVIAL_GREETING");
+            unsetenv("LLM_CACHE_FILE");
             runIoSafetyTests();
             schemaAndMasking();
             pureLlmPipeline();

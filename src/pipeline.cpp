@@ -135,15 +135,17 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
     PipelineStage stage{"label"};
     auto call = readCall(data);
     const auto llmStart = LogClock::now();
-    Json out = normalizeScores(inferBatchResults({call}).front().take());
+    Json out = normalizeScores(inferBatchResults({call}).at(0).take());
     const auto llmMs = timings.llmMs = elapsedMs(llmStart);
+    const std::string cStatus = (out.contains("user_type") && out["user_type"].is_object())
+        ? out["user_type"].value("classification_status", std::string{}) : std::string{};
     LOG_INFO_KV("pipeline", "labeling completed",
                 {{"stage", "label"},
                  {"outcome", "success"},
                  {"llm_ms", llmMs},
                  {"labels_ms", elapsedMs(stage.start)},
-                 {"customer_type", out["customer_type"]},
-                 {"classification_status", out["user_type"]["classification_status"]}});
+                 {"customer_type", out.value("customer_type", std::string{})},
+                 {"classification_status", cStatus}});
     return out;
 }
 
@@ -209,6 +211,7 @@ void prepareLabels(const std::vector<PreparedRecording*>& batch) {
             item->prediction = LabelResult{nullptr, std::current_exception()};
         }
     }
+    if (calls.empty()) return;
     const auto start = LogClock::now();
     auto results = inferBatchResults(calls);
     const auto ms = elapsedMs(start);
@@ -231,7 +234,8 @@ PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task
     LOG_INFO_KV("pipeline", "recording preparation started", {{"stage", "prepare"}});
     RecordingScratch scratch;
     const bool remote = isObjectUri(rec.path);
-    const bool local = !remote && fs::is_regular_file(audio);
+    std::error_code localEc;
+    const bool local = !remote && fs::is_regular_file(audio, localEc);
     if (task && !remote && (local || isAbsoluteAudioPath(rec.path)) && !allowedLocalAudio(audio))
         throw std::invalid_argument("invalid recording path");
     if (!local) {
@@ -327,6 +331,8 @@ Json finishRecording(Store &store, const PreparedRecording &prepared, const Task
     const auto labelsMs = prepared.batchMs + elapsedMs(stage.start);
     const auto saveStart = LogClock::now();
     auto result = store.saveLabels(prepared.recording.call, prepared.transcript, labels, task);
+    const std::string cStatus = (labels.contains("user_type") && labels["user_type"].is_object())
+        ? labels["user_type"].value("classification_status", std::string{}) : std::string{};
     LOG_INFO_KV("pipeline", "recording completed",
                 {{"stage", "done"},
                  {"outcome", "success"},
@@ -336,8 +342,8 @@ Json finishRecording(Store &store, const PreparedRecording &prepared, const Task
                  {"asr_ms", prepared.asrMs},
                  {"labels_ms", labelsMs},
                  {"llm_ms", timings.llmMs},
-                 {"customer_type", labels["customer_type"]},
-                 {"classification_status", labels["user_type"]["classification_status"]}});
+                 {"customer_type", labels.value("customer_type", std::string{})},
+                 {"classification_status", cStatus}});
     return result;
 }
 
@@ -397,7 +403,9 @@ bool processOneTask(Store &store) {
     try {
         heartbeat = std::make_unique<TaskHeartbeat>(*task);
         std::cout << runRecording(store, task->recording, &*task).dump() << std::endl;
+        heartbeat.reset();
     } catch (const std::exception &e) {
+        heartbeat.reset();
         failTask(store, *task, e.what());
         throw;
     }

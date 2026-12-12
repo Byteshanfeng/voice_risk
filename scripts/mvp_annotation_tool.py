@@ -116,7 +116,7 @@ def typed(field, value):
         items = json.loads(value)
         if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
             raise ValueError(f"{field} expects a JSON array of strings")
-        return tuple(items)
+        return frozenset(items)
     return value
 
 

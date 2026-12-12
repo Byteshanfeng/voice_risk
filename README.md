@@ -161,10 +161,11 @@ python3 <挂载目录>/kaggle_asr.py <挂载目录> /kaggle/working
 |---|---|
 | `GET /health` | 返回服务状态。 |
 | `POST /api/v1/recordings/ready` | JSON 包含 `call_id` 及 `audio_path` 或 `audio_object_key`，可附主被叫号码和 `call_time_epoch`。新增任务返回 202，相同提交返回 200，同一标识的元数据冲突返回 409。 |
-| `GET /api/v1/calls` | 可按 `caller_number`、`callee_number`、`call_id` 筛选，用 `limit`、`offset` 分页。`calls` 数组每项含最新标签及对应的 `transcript_data`。 |
-| `GET /api/v1/calls/{call_id}/transcript` | 返回最新分段转写、指纹和主被叫号码。 |
+| `GET /api/v1/calls` | 可按 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 筛选，用 `limit`（1..500）、`offset`（0..10000）分页。`calls` 数组每项含最新标签及对应的 `transcript_data`。 |
+| `GET /api/v1/calls/{call_id}/transcript` | 返回分段转写、指纹和主被叫号码，支持可选 `?transcript_id=<id>` 指定转写版本。 |
+| `GET /api/v1/metrics` | 返回任务队列状态、最新标签分布与转写总数的 Prometheus 指标（加 `?format=json` 返回 JSON）。 |
 
-设置 `HTTP_API_KEY` 后，所有 `/api/v1/*` 请求必须带 `Authorization: Bearer <key>` 或 `X-API-Key: <key>`，缺失或错误返回 401；`/health` 保持公开。未设置密钥时保留开放访问行为。上方 curl 示例使用已导出到当前 shell 的 `HTTP_API_KEY`。
+所有 `/api/v1/*` 请求默认启用鉴权（Fail-Closed）：设置 `HTTP_API_KEY` 后须携带 `Authorization: Bearer <key>` 或 `X-API-Key: <key>`，未设置密钥时默认返回 401（本地开发需显式设置 `HTTP_ALLOW_UNAUTHENTICATED=1` 才放行）；`/health` 保持公开。上方 curl 示例使用已导出到当前 shell 的 `HTTP_API_KEY`。
 
 查询参数中的加号应编码为 `%2B`。远程任务可使用桶内对象键、`s3://bucket/key` 或 `oss://bucket/key`，配置 `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET_AUDIO`、`S3_ACCESS_KEY` 和 `S3_SECRET_KEY`。URI 中的桶必须符合 S3 命名规则；默认只允许下载 `S3_BUCKET_AUDIO` 中的对象，跨桶需要显式设置 `S3_ALLOW_CROSS_BUCKET=1`。HTTP 路径拒绝控制字符、`#`、`?` 和目录穿越。
 
@@ -174,13 +175,13 @@ python3 <挂载目录>/kaggle_asr.py <挂载目录> /kaggle/working
 
 ## 批量标注和评估
 
-导出工具使用系统的 `mysql` 命令和 Python 3 标准库，按通话关联最新标签与对应的 Whisper 原文。可组合使用 `--caller-number`、`--callee-number`、`--call-id` 和 `--limit` 筛选。
+导出工具使用系统的 `mysql` 命令和 Python 3 标准库，按通话关联最新标签与对应的 Whisper 原文。可组合使用 `--caller-number`、`--callee-number`、`--call-id`、`--customer-type` 和 `--limit` 筛选。
 
 ```sh
 python3 scripts/mvp_annotation_tool.py export --limit 400 --output build/review.csv
 python3 scripts/mvp_annotation_tool.py evaluate --input build/review.csv --output build/evaluation.json
 ```
 
-用表格软件打开 UTF-8 BOM CSV 时，将号码和标识列按文本导入。15 个字段各有相邻的 `pred_*`、`correct_*` 列。预测正确时留空修正列，需要清空可空值时填 `null`，证据用 JSON 字符串数组。核对整行后将 `review_status` 设为 `reviewed`。
+用表格软件打开 UTF-8 BOM CSV 时，将号码和标识列按文本导入。7 个 V2.0 字段（`customer_type`、`customer_type_confidence`、`classification_status`、`is_lending_user`、`is_gaming_user`、`matched_groups`、`matched_keywords`）各有相邻的 `pred_*`、`correct_*` 列。预测正确时留空修正列，需要清空可空值时填 `null`，`matched_groups`/`matched_keywords` 用 JSON 字符串数组（集合判等，与顺序无关）。核对整行后将 `review_status` 设为 `reviewed`。
 
-评估只统计已复核行，逐字段报告准确率、误报率和漏报率。布尔值以 true 为阳性，其他字段按实际出现的取值进行微平均的一对其余类别统计。每组报告整组完全匹配率，并按还款承诺、高还款意愿（评分 ≥ 0.70）、有效联系或合规违规的主判断统计准确率、误报率和漏报率。分母为零时显示 `null`。
+评估只统计已复核行，逐字段报告准确率、误报率和漏报率，并按 `customer` / `lending` / `gaming` / `keywords` 四组报告整组完全匹配率。分母为零时显示 `null`。

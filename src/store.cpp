@@ -1,9 +1,12 @@
 #include "store.h"
 #include "env_utils.h"
 #include "phone_normalizer.h"
+#include <chrono>
 #include <fstream>
+#include <random>
 #include <regex>
 #include <stdexcept>
+#include <thread>
 
 namespace vr {
 SqlError::SqlError(MYSQL *db) : std::runtime_error(mysql_error(db)), code(mysql_errno(db)) {}
@@ -55,11 +58,44 @@ std::string ownership(const Task &t) {
            " AND leased_until > NOW(3)";
 }
 
+bool isValidUtf8(std::string_view s, size_t &codepoints) {
+    codepoints = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) {
+            ++i;
+        } else if ((c & 0xE0) == 0xC0) {
+            if (i + 1 >= s.size() || (static_cast<unsigned char>(s[i + 1]) & 0xC0) != 0x80 || c < 0xC2)
+                return false;
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            if (i + 2 >= s.size()) return false;
+            const unsigned char c1 = static_cast<unsigned char>(s[i + 1]);
+            const unsigned char c2 = static_cast<unsigned char>(s[i + 2]);
+            if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80) return false;
+            if ((c == 0xE0 && c1 < 0xA0) || (c == 0xED && c1 >= 0xA0)) return false;
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            if (i + 3 >= s.size() || c > 0xF4) return false;
+            const unsigned char c1 = static_cast<unsigned char>(s[i + 1]);
+            const unsigned char c2 = static_cast<unsigned char>(s[i + 2]);
+            const unsigned char c3 = static_cast<unsigned char>(s[i + 3]);
+            if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80 || (c3 & 0xC0) != 0x80) return false;
+            if ((c == 0xF0 && c1 < 0x90) || (c == 0xF4 && c1 >= 0x90)) return false;
+            i += 4;
+        } else {
+            return false;
+        }
+        ++codepoints;
+    }
+    return true;
+}
+
 void checkText(const std::string &value, size_t chars, bool required) {
-    const auto length =
-        std::count_if(value.begin(), value.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; });
+    size_t length = 0;
     if ((required && trim(value).empty()) || value.find('\0') != std::string::npos ||
-        static_cast<size_t>(length) > chars)
+        value.size() > chars * 4 || !isValidUtf8(value, length) || length > chars)
         throw std::invalid_argument("missing or invalid recording metadata");
 }
 } // namespace
@@ -103,7 +139,7 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
                             env::envOrDef("MYSQL_USER", "voice_risk").c_str(),
                             env::envOrDef("MYSQL_PASSWORD", "").c_str(),
                             initialize ? nullptr : database.c_str(),
-                            std::stoul(env::envOrDef("MYSQL_PORT", "3307")), nullptr, 0))
+                            std::stoul(env::envOrDef("MYSQL_PORT", "3307")), nullptr, CLIENT_FOUND_ROWS))
         throw SqlError(db.get());
     if (initialize) {
         std::ifstream schema(std::string(MVP_SOURCE_DIR) + "/deploy/mysql/schema.sql");
@@ -134,9 +170,12 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         };
         // Upgrade databases created before audit columns and row IDs were introduced.
         for (const auto* table : {"offline_tasks", "call_transcripts", "call_labels"}) {
+            const char* updatedAtDef = (std::string_view(table) == "offline_tasks")
+                ? "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)"
+                : "TIMESTAMP(3) NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(3)";
             for (const auto& [column, definition] : {
                      std::pair{"created_by", "VARCHAR(64) NULL DEFAULT NULL"},
-                     std::pair{"updated_at", "TIMESTAMP(3) NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(3)"},
+                     std::pair{"updated_at", updatedAtDef},
                      std::pair{"updated_by", "VARCHAR(64) NULL DEFAULT NULL"}}) {
                 addColumnIfMissing(table, column, definition);
             }
@@ -166,6 +205,9 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         };
         addIndexIfMissing("call_labels", "idx_labels_customer_type", "customer_type, created_at");
         addIndexIfMissing("call_labels", "idx_labels_user_type", "is_lending_user, is_gaming_user, created_at");
+        addIndexIfMissing("call_labels", "idx_labels_created", "created_at, call_id");
+        addIndexIfMissing("call_labels", "idx_labels_classification_status", "classification_status, created_at");
+        addIndexIfMissing("offline_tasks", "idx_offline_leased", "status, leased_until");
     }
 }
 
@@ -330,7 +372,8 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                     ",callee_number=" + literal(callee) + " WHERE call_id=" + literal(call) +
                     " AND transcript_id=" + literal(t.id));
             auto versions =
-                rows("SELECT COALESCE(MAX(result_version),0) FROM call_labels WHERE call_id=" + literal(call));
+                rows("SELECT COALESCE(MAX(result_version),0) FROM call_labels WHERE call_id=" + literal(call) +
+                     " FOR UPDATE");
             label["result_version"] = std::stoull(versions.at(0).at(0)) + 1;
             execute("INSERT INTO "
                     "call_labels(call_id,result_version,caller_number,callee_number,transcript_id" +
@@ -342,6 +385,9 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
         } catch (const SqlError &e) {
             if (attempt >= 7 || (e.code != 1062 && e.code != 1213 && e.code != 1205))
                 throw;
+            thread_local std::mt19937 rng(std::random_device{}());
+            std::uniform_int_distribution<int> jitter(10, 50);
+            std::this_thread::sleep_for(std::chrono::milliseconds(jitter(rng) * (attempt + 1)));
         }
     }
 }

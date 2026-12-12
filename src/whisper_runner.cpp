@@ -31,13 +31,10 @@ WhisperConfig whisperConfigFromEnv() {
     // 相比 beam_search(5)/best_of(5)，延迟降低约 5 倍，精度损失可忽略。
     cfg.beamSize = env::boundedInt("WHISPER_BEAM_SIZE", 1, 1, 16);
     cfg.bestOf = env::boundedInt("WHISPER_BEST_OF", 1, 1, 16);
-    cfg.initialPrompt = env::envOrDef("WHISPER_INITIAL_PROMPT",
-                                      "Magandang umaga po. Pakibayaran na lang po. Babayaran ko po. "
-                                      "GCash ko na lang. Sa 15th po, after payroll. "
-                                      "Wala akong pera. Hindi ko kaya. Susubukan ko po. "
-                                      "Outstanding balance. Late payment fees. "
-                                      "I will pay tomorrow. Settle the payment. "
-                                      "Palawan Express. M Lhuillier. Maya.");
+    cfg.initialPrompt = env::envOrDef(
+        "WHISPER_INITIAL_PROMPT",
+        "Taglish and English phone call in the Philippines. GCash, Maya, PayMaya, 7-Eleven, ShopeePay, BPI, QRPh, "
+        "BingoPlus, JiliGG, ArenaPlus, MoCA MoCA, Skyro, Atome, JuanHand, Billease, Tala, Cashalo.");
     try {
         cfg.wordTimestamps = std::stoi(env::envOrDef("WHISPER_WORD_TIMESTAMPS", "1")) != 0;
     } catch (...) {
@@ -60,16 +57,18 @@ WhisperConfig whisperConfigFromEnv() {
     }
     cfg.vadModelPath = env::envOrDef("VAD_MODEL_PATH", "");
     // Token 质量过滤器
-    try {
-        cfg.entropyThold = std::stof(env::envOrDef("WHISPER_ENTROPY_THOLD", "2.4"));
-    } catch (...) {
-        cfg.entropyThold = 2.4f;
-    }
-    try {
-        cfg.logprobThold = std::stof(env::envOrDef("WHISPER_LOGPROB_THOLD", "-1.0"));
-    } catch (...) {
-        cfg.logprobThold = -1.0f;
-    }
+    auto parseFiniteFloat = [](const char* key, const char* defStr, float defVal) {
+        try {
+            const auto raw = env::envOrDef(key, defStr);
+            size_t parsed = 0;
+            const float value = std::stof(raw, &parsed);
+            return (parsed == raw.size() && std::isfinite(value)) ? value : defVal;
+        } catch (...) {
+            return defVal;
+        }
+    };
+    cfg.entropyThold = parseFiniteFloat("WHISPER_ENTROPY_THOLD", "2.4", 2.4f);
+    cfg.logprobThold = parseFiniteFloat("WHISPER_LOGPROB_THOLD", "-1.0", -1.0f);
     return cfg;
 }
 
@@ -281,6 +280,8 @@ static std::vector<VadSegment> detectSpeechSegments(const std::vector<float>& pc
     const float paddingSec = 0.1f;            // padding around speech segments (seconds)
     const int paddingSamples = static_cast<int>(paddingSec * sampleRate);
 
+    if (pcm.size() < static_cast<size_t>(frameSize))
+        return {};
     int nFrames = (static_cast<int>(pcm.size()) - frameSize) / frameStride + 1;
     if (nFrames <= 0)
         return {};
@@ -550,7 +551,7 @@ static WhisperResult runWhisper(const std::vector<float>& pcm, const WhisperConf
         }
         worker.vadInitialized = worker.vadInitialized || params.vad;
 
-        // 捕获 Whisper 自动检测的语言
+        // 捕获 Whisper 自动检测或显式指定的语言
         std::string detectedLang;
         if (cfg.language == "auto") {
             int langId = whisper_full_lang_id_from_state(state);
@@ -559,6 +560,8 @@ static WhisperResult runWhisper(const std::vector<float>& pcm, const WhisperConf
                 if (langStr)
                     detectedLang = langStr;
             }
+        } else if (!cfg.language.empty()) {
+            detectedLang = cfg.language;
         }
 
         std::vector<nlohmann::json> segments;
@@ -583,9 +586,10 @@ static WhisperResult runWhisper(const std::vector<float>& pcm, const WhisperConf
             nlohmann::json words = nlohmann::json::array();
             for (int t = 0; t < nTokens; ++t) {
                 auto tdata = whisper_full_get_token_data_from_state(state, i, t);
-                std::string tok = whisper_full_get_token_text_from_state(ctx, state, i, t);
-                if (tok.empty() || tok[0] == '[')
+                const char* rawTok = whisper_full_get_token_text_from_state(ctx, state, i, t);
+                if (!rawTok || rawTok[0] == '\0' || rawTok[0] == '[')
                     continue;
+                std::string tok(rawTok);
 
                 total_prob += tdata.p;
                 token_count++;

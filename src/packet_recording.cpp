@@ -1,12 +1,17 @@
 #include "packet_recording.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <signal.h>
 #include <stdexcept>
 #include <string>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace vr {
@@ -14,7 +19,35 @@ namespace {
 namespace fs = std::filesystem;
 using Bytes = std::vector<uint8_t>;
 constexpr uint32_t sampleRate = 8000;
-constexpr uint64_t maxSamples = (uint64_t(UINT32_MAX) - 36) / 4;
+// Cap unpacked .rec duration at 4 hours (8kHz) to prevent multi-GB sparse-write amplification DoS.
+constexpr uint64_t maxSamples = uint64_t(sampleRate) * 3600 * 4;
+
+int runFfmpegNoShell(const std::vector<std::string> &args, int timeoutSec = 60) {
+    pid_t pid = ::fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        ::setpgid(0, 0);
+        std::vector<char *> argv;
+        argv.reserve(args.size() + 1);
+        for (const auto &a : args) argv.push_back(const_cast<char *>(a.c_str()));
+        argv.push_back(nullptr);
+        ::execvp(argv[0], argv.data());
+        ::_exit(127);
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSec);
+    int status = 0;
+    for (;;) {
+        pid_t r = ::waitpid(pid, &status, WNOHANG);
+        if (r == pid) return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
+        if (r < 0) return -1;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            ::kill(-pid, SIGKILL);
+            ::waitpid(pid, &status, 0);
+            return -1;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
 constexpr std::array<uint8_t, 4> signature{0xff, 0xff, 0, 3};
 
 [[noreturn]] void invalid(const std::string &reason) { throw std::runtime_error("REC: " + reason); }
@@ -170,9 +203,9 @@ uint64_t renderTrack(const Bytes &d, const std::vector<Packet> &packets, const f
             }
             data.close();
             if (fs::file_size(raw)) {
-                const auto cmd = "ffmpeg -nostdin -v error -y -protocol_whitelist file -f g729 -i " +
-                                 quotePath(raw) + " -c:a pcm_s16le -f s16le " + quotePath(pcm);
-                if (std::system(cmd.c_str()) != 0)
+                if (runFfmpegNoShell({"ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file",
+                                      "-f", "g729", "-i", raw.string(), "-c:a", "pcm_s16le", "-f", "s16le",
+                                      pcm.string()}) != 0)
                     invalid("G.729 decoding failed");
                 decoded.open(pcm, std::ios::binary);
                 decoded.exceptions(std::ios::badbit | std::ios::failbit);

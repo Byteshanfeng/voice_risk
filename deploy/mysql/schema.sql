@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS offline_tasks (
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     updated_by VARCHAR(64) NULL DEFAULT NULL,
     KEY idx_offline_claim (status, available_at, leased_until),
+    KEY idx_offline_leased (status, leased_until),
     KEY idx_offline_parties (caller_number, callee_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -65,6 +66,8 @@ CREATE TABLE IF NOT EXISTS call_labels (
     KEY idx_labels_callee (callee_number),
     KEY idx_labels_customer_type (customer_type, created_at),
     KEY idx_labels_user_type (is_lending_user, is_gaming_user, created_at),
+    KEY idx_labels_created (created_at, call_id),
+    KEY idx_labels_classification_status (classification_status, created_at),
     CONSTRAINT fk_labels_transcript FOREIGN KEY (call_id, transcript_id)
         REFERENCES call_transcripts (call_id, transcript_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
