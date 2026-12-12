@@ -6,6 +6,7 @@ namespace vr {
 
 std::string maskTranscriptIdentifiers(const std::string& text);
 bool isUsableTranscriptText(const std::string& raw);
+bool isTrivialGreetingTranscript(const TranscriptCall& call);
 nlohmann::json unavailableLabels(const std::string& reason = "empty_transcript");
 std::string validateLlmOutputSchema(const nlohmann::json& j);
 nlohmann::json normalizeLlmOutput(const nlohmann::json& raw);
@@ -18,5 +19,6 @@ nlohmann::json buildInferenceMessages(
     const std::string& schemaPath = "resources/schemas/voice_risk_label_schema.json");
 
 nlohmann::json inferWithLlm(const TranscriptCall& call);
+std::vector<nlohmann::json> inferBatchWithLlm(const std::vector<TranscriptCall>& calls);
 
 } // namespace vr

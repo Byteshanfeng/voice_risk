@@ -37,6 +37,7 @@ class TaskHeartbeat {
 
 Json runRecording(Store &store, Recording rec, const Task *task = nullptr);
 Json relabel(Store &store, const std::string &call, const std::string &transcriptId = "");
+std::vector<Json> relabelBatch(Store &store, const std::vector<std::string> &callIds);
 bool processOneTask(Store &store);
 void failTask(Store &store, const Task &task, const std::string &message);
 

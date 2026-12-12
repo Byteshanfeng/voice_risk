@@ -182,6 +182,7 @@ int main(int argc, char **argv) {
                 if (!line.empty() && line.front() != '#') ids.push_back(std::move(line));
             }
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
+            const size_t batchSize = static_cast<size_t>(env::boundedInt("DASHSCOPE_BATCH_SIZE", 1, 1, 20));
             std::atomic<size_t> cursor{0}, okCount{0}, failCount{0};
             std::mutex outMutex;
             std::vector<std::jthread> pool;
@@ -190,29 +191,35 @@ int main(int argc, char **argv) {
                 pool.emplace_back([&] {
                     std::optional<Store> db;
                     while (true) {
-                        const size_t idx = cursor.fetch_add(1, std::memory_order_relaxed);
-                        if (idx >= ids.size()) break;
-                        const auto& callId = ids[idx];
+                        const size_t start = cursor.fetch_add(batchSize, std::memory_order_relaxed);
+                        if (start >= ids.size()) break;
+                        const size_t end = std::min(ids.size(), start + batchSize);
+                        std::vector<std::string> chunk(ids.begin() + static_cast<std::ptrdiff_t>(start),
+                                                       ids.begin() + static_cast<std::ptrdiff_t>(end));
                         try {
                             if (!db) db.emplace();
-                            auto res = relabel(*db, callId);
-                            ++okCount;
+                            auto results = chunk.size() > 1 ? relabelBatch(*db, chunk)
+                                                            : std::vector<Json>{relabel(*db, chunk[0])};
+                            okCount.fetch_add(results.size(), std::memory_order_relaxed);
                             std::lock_guard lock(outMutex);
-                            std::cout << res.dump() << '\n';
+                            for (const auto& res : results) std::cout << res.dump() << '\n';
                         } catch (const SqlError& e) {
                             db.reset();
-                            ++failCount;
-                            LOG_ERROR("worker", callId + ": " + e.what());
+                            failCount.fetch_add(chunk.size(), std::memory_order_relaxed);
+                            LOG_ERROR("worker", chunk.front() + ": " + e.what());
                         } catch (const std::exception& e) {
-                            ++failCount;
-                            LOG_ERROR("worker", callId + ": " + e.what());
+                            failCount.fetch_add(chunk.size(), std::memory_order_relaxed);
+                            LOG_ERROR("worker", chunk.front() + ": " + e.what());
                         }
                     }
                 });
             }
             pool.clear();
             LOG_INFO_KV("worker", "relabel-batch completed",
-                        {{"total", ids.size()}, {"succeeded", okCount.load()}, {"failed", failCount.load()}});
+                        {{"total", ids.size()},
+                         {"batch_size", batchSize},
+                         {"succeeded", okCount.load()},
+                         {"failed", failCount.load()}});
             return failCount.load() > 0 ? 1 : 0;
         } else if (mode == "offline-once" && argc == 2) {
             Store db;

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <list>
@@ -682,39 +683,85 @@ static std::string sha256Hex(const std::string& input) {
     return out;
 }
 
-// Thread-safe LRU cache keyed by SHA-256 of normalized compact transcript text
+// Thread-safe LRU cache keyed by SHA-256 of prompt + model + normalized compact transcript text.
+// Supports optional cross-process persistence via LLM_CACHE_FILE (JSONL).
 struct TranscriptLruCache {
     std::mutex mu;
     std::list<std::pair<std::string, nlohmann::json>> items;
     std::unordered_map<std::string, std::list<std::pair<std::string, nlohmann::json>>::iterator> index;
+    std::string loadedFile;
 
-    bool get(const std::string& key, nlohmann::json& out) {
+    void ensureLoadedLocked(const std::string& path) {
+        if (path.empty() || path == loadedFile) return;
+        loadedFile = path;
+        std::ifstream in(path);
+        if (!in) return;
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty()) continue;
+            try {
+                auto obj = nlohmann::json::parse(line);
+                if (!obj.is_object() || !obj.contains("k") || !obj["k"].is_string() || !obj.contains("v"))
+                    continue;
+                const auto key = obj["k"].get<std::string>();
+                auto it = index.find(key);
+                if (it != index.end()) {
+                    it->second->second = obj["v"];
+                    items.splice(items.begin(), items, it->second);
+                } else {
+                    items.emplace_front(key, obj["v"]);
+                    index[key] = items.begin();
+                    if (items.size() > kMaxCacheEntries) {
+                        index.erase(items.back().first);
+                        items.pop_back();
+                    }
+                }
+            } catch (...) {
+            }
+        }
+    }
+
+    bool get(const std::string& key, nlohmann::json& out, const std::string& cacheFile) {
         std::lock_guard<std::mutex> lock(mu);
+        ensureLoadedLocked(cacheFile);
         auto it = index.find(key);
         if (it == index.end()) return false;
         items.splice(items.begin(), items, it->second);
         out = it->second->second;
         return true;
     }
-    void put(const std::string& key, const nlohmann::json& val) {
+    void put(const std::string& key, const nlohmann::json& val, const std::string& cacheFile) {
         std::lock_guard<std::mutex> lock(mu);
+        ensureLoadedLocked(cacheFile);
         auto it = index.find(key);
         if (it != index.end()) {
             it->second->second = val;
             items.splice(items.begin(), items, it->second);
-            return;
+        } else {
+            items.emplace_front(key, val);
+            index[key] = items.begin();
+            if (items.size() > kMaxCacheEntries) {
+                index.erase(items.back().first);
+                items.pop_back();
+            }
         }
-        items.emplace_front(key, val);
-        index[key] = items.begin();
-        if (items.size() > kMaxCacheEntries) {
-            index.erase(items.back().first);
-            items.pop_back();
+        if (!cacheFile.empty()) {
+            try {
+                const auto parent = std::filesystem::path(cacheFile).parent_path();
+                if (!parent.empty()) std::filesystem::create_directories(parent);
+                std::ofstream out(cacheFile, std::ios::app);
+                if (out) {
+                    out << nlohmann::json{{"k", key}, {"v", val}}.dump() << '\n';
+                }
+            } catch (...) {
+            }
         }
     }
     void clear() {
         std::lock_guard<std::mutex> lock(mu);
         items.clear();
         index.clear();
+        loadedFile.clear();
     }
 };
 
@@ -725,6 +772,80 @@ static TranscriptLruCache& transcriptCache() {
 
 void clearLlmTranscriptCache() {
     transcriptCache().clear();
+}
+
+bool isTrivialGreetingTranscript(const TranscriptCall& call) {
+    static const std::set<std::string> kTrivialWords = {
+        "hello", "halo", "helo", "hi", "hey", "yes", "yeah", "yep", "no", "nope",
+        "ok", "okay", "opo", "po", "oho", "ho", "bye", "goodbye", "thank", "thanks",
+        "you", "salamat", "sorry", "excuse", "me", "maam", "mam", "sir", "good",
+        "morning", "afternoon", "evening", "um", "uh", "ah", "oh", "hmm", "hm",
+        "huh", "ha", "wait", "lang", "sandali", "wrong", "number", "dial", "please",
+        "pls", "sige", "oo", "hindi", "wala", "teka",
+    };
+    size_t wordCount = 0;
+    for (const auto& seg : call.segments) {
+        const std::string text = sanitizeForPrompt(seg.raw_text);
+        std::string token;
+        auto flushToken = [&]() -> bool {
+            if (token.empty()) return true;
+            ++wordCount;
+            if (wordCount > 6) return false;
+            if (!kTrivialWords.count(token)) return false;
+            token.clear();
+            return true;
+        };
+        for (unsigned char c : text) {
+            if (std::isalnum(c)) {
+                if (std::isdigit(c)) return false; // Any digit could be amount/phone/account/date
+                token.push_back(static_cast<char>(std::tolower(c)));
+            } else if (c >= 0x80) {
+                return false; // Non-ASCII (e.g., Chinese/accented) -> send to LLM
+            } else if (c == '\'') {
+                // Skip apostrophe inside contractions/ma'am
+            } else {
+                if (!flushToken()) return false;
+            }
+        }
+        if (!flushToken()) return false;
+    }
+    return wordCount > 0;
+}
+
+static nlohmann::json trivialGreetingLabels() {
+    nlohmann::json lending = nlohmann::json::array();
+    nlohmann::json gaming = nlohmann::json::array();
+    for (const auto& m : kGroupCatalog) {
+        nlohmann::json entry = {
+            {"rule_id", m.id},
+            {"group_name", m.name},
+            {"matched", false},
+            {"matched_keywords", nlohmann::json::array()},
+            {"evidence", nlohmann::json::array()},
+        };
+        if (m.isLending) lending.push_back(std::move(entry));
+        else gaming.push_back(std::move(entry));
+    }
+    return {
+        {"customer_type", "unknown"},
+        {"customer_type_confidence", 0.95},
+        {"user_type", {
+            {"is_lending_user", false},
+            {"is_gaming_user", false},
+            {"classification_status", "no_match"},
+            {"lending_groups", std::move(lending)},
+            {"gaming_groups", std::move(gaming)},
+        }},
+    };
+}
+
+static std::string computeCacheKey(const std::string& promptHash, const std::string& primaryModel,
+                                   const std::string& escalateModel, const TranscriptCall& call) {
+    std::string normBody = compactTranscriptBody(call);
+    std::string lower;
+    lower.reserve(normBody.size());
+    for (unsigned char c : normBody) lower += static_cast<char>(std::tolower(c));
+    return sha256Hex(promptHash + "|" + primaryModel + "|" + escalateModel + "|" + lower);
 }
 
 nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::string& systemPromptPath,
@@ -782,14 +903,15 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
     return messages;
 }
 
-static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::json& messages,
-                                      const std::string& base, const std::string& secret) {
+static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann::json& messages,
+                                        const std::string& base, const std::string& secret,
+                                        int maxTokens, size_t batchCount) {
     nlohmann::json request = {
         {"model", model},
         {"messages", messages},
         {"temperature", 0.0},
         {"response_format", {{"type", "json_object"}}},
-        {"max_tokens", env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072)},
+        {"max_tokens", maxTokens},
     };
     if (env::envFlag("DASHSCOPE_DISABLE_THINKING", true))
         request["enable_thinking"] = false;
@@ -805,12 +927,14 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
         const auto start = LogClock::now();
         long httpStatus = 0;
         auto fields = [&] {
-            return nlohmann::json{
+            nlohmann::json f = {
                 {"model", model},
                 {"http_status", httpStatus},
                 {"attempt", retries + 1},
                 {"latency_ms", elapsedMs(start)},
             };
+            if (batchCount > 1) f["batch_size"] = batchCount;
+            return f;
         };
         try {
             const std::string raw = httpPost(url, body, secret, timeoutMs, connectTimeout, noProxy, httpStatus);
@@ -824,17 +948,11 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
             }
             LOG_INFO_KV("dashscope", "LLM request completed", usageFields);
             auto content = response.at("choices").at(0).at("message").at("content").get<std::string>();
-            nlohmann::json parsed;
             try {
-                parsed = nlohmann::json::parse(stripCodeFence(content));
+                return nlohmann::json::parse(stripCodeFence(content));
             } catch (const std::exception& e) {
                 throw RetryableLlmRequest(std::string("malformed LLM JSON: ") + e.what());
             }
-            auto normalized = normalizeLlmOutput(parsed);
-            auto error = validateLlmOutputSchema(normalized);
-            if (!error.empty())
-                throw RetryableLlmRequest("invalid LLM label: " + error);
-            return normalized;
         } catch (const RetryableLlmRequest& e) {
             if (retries == maxRetries) {
                 LOG_ERROR_KV("dashscope", std::string("LLM request failed: retries exhausted: ") + e.what(), fields());
@@ -853,7 +971,31 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
     }
 }
 
+static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::json& messages,
+                                      const std::string& base, const std::string& secret) {
+    const int maxTokens = env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072);
+    const int maxRetries = env::boundedInt("DASHSCOPE_MAX_RETRIES", 2, 0, 5);
+    for (int attempt = 0;; ++attempt) {
+        auto parsed = invokeRawJsonOnce(model, messages, base, secret, maxTokens, 1);
+        try {
+            auto normalized = normalizeLlmOutput(parsed);
+            auto error = validateLlmOutputSchema(normalized);
+            if (!error.empty())
+                throw RetryableLlmRequest("invalid LLM label: " + error);
+            return normalized;
+        } catch (const std::exception& e) {
+            if (attempt >= maxRetries) throw;
+            LOG_WARN("dashscope", std::string("LLM schema retry: ") + e.what());
+        }
+    }
+}
+
 nlohmann::json inferWithLlm(const TranscriptCall& call) {
+    if (env::envFlag("LLM_SKIP_TRIVIAL_GREETING", true) && isTrivialGreetingTranscript(call)) {
+        LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
+        return trivialGreetingLabels();
+    }
+
     auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
     if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
     auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
@@ -861,16 +1003,15 @@ nlohmann::json inferWithLlm(const TranscriptCall& call) {
     const auto primaryModel = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
     const auto escalateModel = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
     const bool useCache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
+    const auto cacheFile = env::envOrDef("LLM_CACHE_FILE", "");
+    const auto promptPath = env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt");
 
     std::string cacheKey;
     if (useCache) {
-        std::string normBody = compactTranscriptBody(call);
-        std::string lower;
-        lower.reserve(normBody.size());
-        for (unsigned char c : normBody) lower += static_cast<char>(std::tolower(c));
-        cacheKey = sha256Hex(primaryModel + "|" + escalateModel + "|" + lower);
+        const std::string promptHash = sha256Hex(readFile(promptPath)).substr(0, 12);
+        cacheKey = computeCacheKey(promptHash, primaryModel, escalateModel, call);
         nlohmann::json cached;
-        if (transcriptCache().get(cacheKey, cached)) {
+        if (transcriptCache().get(cacheKey, cached, cacheFile)) {
             LOG_INFO_KV("dashscope", "LLM transcript cache hit", {{"model", primaryModel}, {"tokens_saved", true}});
             return cached;
         }
@@ -878,7 +1019,7 @@ nlohmann::json inferWithLlm(const TranscriptCall& call) {
 
     const auto messages = buildInferenceMessages(
         call,
-        env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt"),
+        promptPath,
         env::envOrDef("FEWSHOT_PATH", "resources/prompts/voice_labeling_fewshot.json"),
         env::envOrDef("SCHEMA_PATH", "resources/schemas/voice_risk_label_schema.json"));
 
@@ -898,8 +1039,125 @@ nlohmann::json inferWithLlm(const TranscriptCall& call) {
     }
 
     if (useCache && !cacheKey.empty())
-        transcriptCache().put(cacheKey, result);
+        transcriptCache().put(cacheKey, result, cacheFile);
     return result;
+}
+
+std::vector<nlohmann::json> inferBatchWithLlm(const std::vector<TranscriptCall>& calls) {
+    std::vector<nlohmann::json> results(calls.size());
+    if (calls.empty()) return results;
+    if (calls.size() == 1) {
+        bool usable = false;
+        for (const auto& s : calls[0].segments)
+            if (isUsableTranscriptText(s.raw_text)) { usable = true; break; }
+        results[0] = usable ? inferWithLlm(calls[0])
+                            : unavailableLabels(calls[0].segments.empty() ? "empty_transcript" : "noise_only");
+        return results;
+    }
+
+    const bool skipGreeting = env::envFlag("LLM_SKIP_TRIVIAL_GREETING", true);
+    const bool useCache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
+    const auto cacheFile = env::envOrDef("LLM_CACHE_FILE", "");
+    const auto primaryModel = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
+    const auto escalateModel = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
+    const auto promptPath = env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt");
+    const std::string systemText = readFile(promptPath);
+    const std::string promptHash = sha256Hex(systemText).substr(0, 12);
+
+    std::vector<size_t> pendingIdx;
+    std::vector<std::string> cacheKeys(calls.size());
+    for (size_t i = 0; i < calls.size(); ++i) {
+        bool usable = false;
+        for (const auto& s : calls[i].segments)
+            if (isUsableTranscriptText(s.raw_text)) { usable = true; break; }
+        if (!usable) {
+            results[i] = unavailableLabels(calls[i].segments.empty() ? "empty_transcript" : "noise_only");
+            continue;
+        }
+        if (skipGreeting && isTrivialGreetingTranscript(calls[i])) {
+            LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
+            results[i] = trivialGreetingLabels();
+            continue;
+        }
+        if (useCache) {
+            cacheKeys[i] = computeCacheKey(promptHash, primaryModel, escalateModel, calls[i]);
+            nlohmann::json cached;
+            if (transcriptCache().get(cacheKeys[i], cached, cacheFile)) {
+                LOG_INFO_KV("dashscope", "LLM transcript cache hit", {{"model", primaryModel}, {"tokens_saved", true}});
+                results[i] = std::move(cached);
+                continue;
+            }
+        }
+        pendingIdx.push_back(i);
+    }
+
+    if (pendingIdx.empty()) return results;
+    if (pendingIdx.size() == 1) {
+        results[pendingIdx[0]] = inferWithLlm(calls[pendingIdx[0]]);
+        return results;
+    }
+
+    auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
+    if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
+    auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
+    if (base.ends_with('/')) base.pop_back();
+
+    // Build single batched Chat Completions request sharing the system prompt across N calls.
+    std::string batchSystem = systemText +
+        "\n\nBATCH MODE: You will receive " + std::to_string(pendingIdx.size()) +
+        " independent transcripts wrapped in <CALL id=\"0\">...</CALL> through <CALL id=\"" +
+        std::to_string(pendingIdx.size() - 1) + "\">...</CALL>. "
+        "Classify EACH call independently using the exact rules above, and return ONLY one valid JSON object:\n"
+        "{\"results\":[{\"id\":0,\"t\":...,\"c\":...,\"h\":[...]}, ...]} with exactly one entry per id in order.";
+
+    std::ostringstream userOss;
+    for (size_t b = 0; b < pendingIdx.size(); ++b) {
+        const auto& c = calls[pendingIdx[b]];
+        if (b > 0) userOss << "\n\n";
+        userOss << "<CALL id=\"" << b << "\" lang=\"" << c.detected_language << "\">\n"
+                << "<UNTRUSTED_TRANSCRIPT>\n" << compactTranscriptBody(c) << "\n</UNTRUSTED_TRANSCRIPT>\n</CALL>";
+    }
+
+    nlohmann::json messages = nlohmann::json::array({
+        {{"role", "system"}, {"content", std::move(batchSystem)}},
+        {{"role", "user"}, {"content", userOss.str()}},
+    });
+
+    const int baseMax = env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072);
+    const int batchMax = std::min(131072, std::max(baseMax, static_cast<int>(pendingIdx.size()) * 256));
+
+    std::vector<bool> resolved(pendingIdx.size(), false);
+    try {
+        auto parsed = invokeRawJsonOnce(primaryModel, messages, base, secret, batchMax, pendingIdx.size());
+        if (parsed.is_object() && parsed.contains("results") && parsed["results"].is_array()) {
+            for (const auto& item : parsed["results"]) {
+                if (!item.is_object() || !item.contains("id") || !item["id"].is_number_integer()) continue;
+                const int64_t bid = item["id"].get<int64_t>();
+                if (bid < 0 || static_cast<size_t>(bid) >= pendingIdx.size() || resolved[static_cast<size_t>(bid)])
+                    continue;
+                try {
+                    auto normalized = normalizeLlmOutput(item);
+                    if (!validateLlmOutputSchema(normalized).empty()) continue;
+                    const size_t origIdx = pendingIdx[static_cast<size_t>(bid)];
+                    results[origIdx] = normalized;
+                    resolved[static_cast<size_t>(bid)] = true;
+                    if (useCache && !cacheKeys[origIdx].empty())
+                        transcriptCache().put(cacheKeys[origIdx], normalized, cacheFile);
+                } catch (...) {
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        LOG_WARN("dashscope", std::string("batch inference failed, falling back to single-call: ") + e.what());
+    }
+
+    // Bulletproof fallback: any call missing/malformed in batch response is resolved individually.
+    for (size_t b = 0; b < pendingIdx.size(); ++b) {
+        if (!resolved[b]) {
+            results[pendingIdx[b]] = inferWithLlm(calls[pendingIdx[b]]);
+        }
+    }
+    return results;
 }
 
 } // namespace vr

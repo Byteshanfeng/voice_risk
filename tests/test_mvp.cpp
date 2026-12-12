@@ -192,6 +192,70 @@ void pureLlmPipeline() {
               bothRes.at("user_type").at("is_lending_user") == true &&
               bothRes.at("user_type").at("is_gaming_user") == true && calls == 3,
           "both-type call labeled by LLM");
+
+    // 5. Ultra-short pure greeting short-circuits with 0 LLM calls
+    auto greetRes = labelTranscript(sampleTranscript("greet-1", "Hello? Opo. Thank you."));
+    check(greetRes.at("customer_type") == "unknown" &&
+              greetRes.at("user_type").at("classification_status") == "no_match" && calls == 3,
+          "pure greeting short-circuits without calling LLM");
+
+    // 5b. Greeting with a brand/name/digit must NOT short-circuit
+    TranscriptCall brandCall;
+    brandCall.call_id = "brand-1";
+    brandCall.segments.push_back({1, 0, 1000, "Hello Mocha Mocha", "channel-0", "agent", 0.9f, 0.9f});
+    check(!isTrivialGreetingTranscript(brandCall), "brand name never treated as trivial greeting");
+    TranscriptCall digitCall;
+    digitCall.call_id = "digit-1";
+    digitCall.segments.push_back({1, 0, 1000, "Yes 500", "channel-1", "customer", 0.9f, 0.9f});
+    check(!isTrivialGreetingTranscript(digitCall), "digits never treated as trivial greeting");
+
+    // 6. Multi-call batch inference packs N uncached calls into 1 HTTP request
+    std::atomic<int> batchCalls{0};
+    httplib::Server batchServer;
+    batchServer.Post("/chat/completions", [&](const auto &req, auto &res) {
+        ++batchCalls;
+        const auto body = Json::parse(req.body);
+        const auto userMsg = body.at("messages").back().at("content").template get<std::string>();
+        check(userMsg.find("<CALL id=\"0\"") != std::string::npos &&
+                  userMsg.find("<CALL id=\"1\"") != std::string::npos,
+              "batch request contains multiple <CALL> blocks");
+        Json r0 = lendingOut;
+        r0["id"] = 0;
+        Json r1 = gamingOut;
+        r1["id"] = 1;
+        const Json payload = {{"results", Json::array({r0, r1})}};
+        const Json completion = {{"choices", Json::array({{{"message", {{"content", payload.dump()}}}}})}};
+        res.set_content(completion.dump(), "application/json");
+    });
+    LocalHttpListener batchListener(batchServer);
+    const auto cachePath = (std::filesystem::temp_directory_path() / "voice_risk_mvp_test_cache.jsonl").string();
+    std::filesystem::remove(cachePath);
+    clearLlmTranscriptCache();
+    setenv("DASHSCOPE_BASE_URL", batchListener.url().c_str(), 1);
+    setenv("LLM_CACHE_FILE", cachePath.c_str(), 1);
+
+    TranscriptCall c0, c1, c2;
+    c0.call_id = "b-0";
+    c0.segments.push_back({1, 0, 1000, "Pay overdue loan via GCash", "channel-0", "agent", 0.9f, 0.9f});
+    c1.call_id = "b-1";
+    c1.segments.push_back({1, 0, 1000, "Bingo Plus player account bonus", "channel-0", "agent", 0.9f, 0.9f});
+    c2.call_id = "b-2";
+    c2.segments.push_back({1, 0, 1000, "Hello? Yes po.", "channel-1", "customer", 0.9f, 0.9f});
+
+    auto batchRes = inferBatchWithLlm({c0, c1, c2});
+    check(batchRes.size() == 3 && batchCalls == 1 &&
+              batchRes[0].at("customer_type") == "lending" &&
+              batchRes[1].at("customer_type") == "gaming" &&
+              batchRes[2].at("customer_type") == "unknown",
+          "inferBatchWithLlm resolves 2 LLM calls in 1 request + 1 greeting short-circuit");
+
+    // 7. Cross-process persistent cache reloads from LLM_CACHE_FILE after clearing memory cache
+    clearLlmTranscriptCache();
+    auto reloaded = inferWithLlm(c0);
+    check(reloaded.at("customer_type") == "lending" && batchCalls == 1,
+          "persistent disk cache hits across cache reset with 0 extra LLM calls");
+    unsetenv("LLM_CACHE_FILE");
+    std::filesystem::remove(cachePath);
 }
 
 void modelRetries() {

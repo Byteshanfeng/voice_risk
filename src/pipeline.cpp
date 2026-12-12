@@ -186,6 +186,62 @@ Json relabel(Store &store, const std::string &call, const std::string &id) {
     return result;
 }
 
+std::vector<Json> relabelBatch(Store &store, const std::vector<std::string> &callIds) {
+    if (callIds.empty()) return {};
+    if (callIds.size() == 1) return {relabel(store, callIds[0])};
+
+    std::vector<Transcript> transcripts;
+    std::vector<TranscriptCall> calls;
+    transcripts.reserve(callIds.size());
+    calls.reserve(callIds.size());
+
+    for (const auto &cid : callIds) {
+        auto t = store.transcript(cid);
+        if (!t)
+            throw std::runtime_error("transcript not found: " + cid);
+        const auto &data = t->data;
+        TranscriptCall call;
+        call.call_id = data.at("call_id").get<std::string>();
+        call.detected_language = data.value("detected_language", std::string("tl-PH"));
+        call.call_time = data.value("call_time", int64_t{0});
+        if (call.call_time <= 0)
+            call.call_time = parseCallTimeFromText(call.call_id);
+        if (data.contains("duration_ms") && data.at("duration_ms").is_number_integer() && data.at("duration_ms") > 0)
+            call.recording_duration_ms = data.at("duration_ms").get<int64_t>();
+        int nextId = 0;
+        for (const auto &item : data.at("segments")) {
+            Segment s;
+            s.segment_id = item.value("segment_id", ++nextId);
+            s.raw_text = item.at("raw_text").get<std::string>();
+            s.start_ms = item.at("start_ms").get<int64_t>();
+            s.end_ms = item.at("end_ms").get<int64_t>();
+            s.speaker_id = item.at("speaker_id").get<std::string>();
+            s.speaker_role = item.value("speaker_role", std::string("unknown"));
+            s.speaker_role_confidence = item.value("speaker_role_confidence", 0.0f);
+            s.asr_confidence = item.value("asr_confidence", 1.0f);
+            call.segments.push_back(std::move(s));
+        }
+        transcripts.push_back(std::move(*t));
+        calls.push_back(std::move(call));
+    }
+
+    const auto llmStart = LogClock::now();
+    auto rawLabels = inferBatchWithLlm(calls);
+    const auto llmMs = elapsedMs(llmStart);
+
+    std::vector<Json> saved;
+    saved.reserve(callIds.size());
+    for (size_t i = 0; i < callIds.size(); ++i) {
+        auto labels = normalizeScores(std::move(rawLabels[i]));
+        saved.push_back(store.saveLabels(callIds[i], transcripts[i], labels));
+    }
+    LOG_INFO_KV("pipeline", "relabel batch chunk completed",
+                {{"stage", "relabel_batch"},
+                 {"batch_size", callIds.size()},
+                 {"llm_ms", llmMs}});
+    return saved;
+}
+
 PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task) {
     parseRecordingPartiesFromFilename(rec.path, rec.caller, rec.callee);
     fs::path audio(rec.path);
