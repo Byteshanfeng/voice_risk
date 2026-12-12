@@ -175,9 +175,11 @@ void pureLlmPipeline() {
               lendRes.at("user_type").at("is_gaming_user") == false && calls == 1,
           "lending call labeled by LLM");
 
-    // 2b. Identical transcript text hits in-process SHA-256 LRU cache (0 extra LLM calls)
+    // 2b. Identical transcript text (including minor casing/punctuation variance) hits LRU cache (0 extra LLM calls)
     auto cachedRes = labelTranscript(sampleTranscript("lend-dup", "Overdue bill due date today, pay via GCash"));
     check(cachedRes == lendRes && calls == 1, "duplicate transcript hits LRU cache without extra LLM call");
+    auto normCachedRes = labelTranscript(sampleTranscript("lend-dup2", "overdue bill due date today pay via gcash!!!"));
+    check(normCachedRes == lendRes && calls == 1, "casing/punctuation variant hits normalized LRU cache");
 
     // 3. Gaming call goes directly to LLM
     auto gameRes = labelTranscript(sampleTranscript("game-1", "Welcome to online casino player account free spins"));
@@ -210,13 +212,84 @@ void pureLlmPipeline() {
     digitCall.segments.push_back({1, 0, 1000, "Yes 500", "channel-1", "customer", 0.9f, 0.9f});
     check(!isTrivialGreetingTranscript(digitCall), "digits never treated as trivial greeting");
 
+    // 5c. Carrier voicemail short-circuits with 0 LLM calls; mixed business content does NOT
+    auto vmRes = labelTranscript(sampleTranscript(
+        "vm-1", "The subscriber cannot be reached. Please try your call later."));
+    check(vmRes.at("customer_type") == "unknown" &&
+              vmRes.at("user_type").at("is_lending_user") == false &&
+              vmRes.at("user_type").at("is_gaming_user") == false && calls == 3,
+          "carrier voicemail short-circuits without calling LLM");
+    TranscriptCall tlVm;
+    tlVm.call_id = "vm-tl";
+    tlVm.segments.push_back({1, 0, 1000, "Ang numerong iyong tinatawagan ay hindi maabot sa ngayon.", "channel-0"});
+    check(isCarrierVoicemailTranscript(tlVm), "Tagalog carrier voicemail short-circuits");
+    TranscriptCall mixedVm;
+    mixedVm.call_id = "vm-mixed";
+    mixedVm.segments.push_back({1, 0, 1000, "The subscriber cannot be reached. Please pay your Atome loan.", "channel-0"});
+    check(!isCarrierVoicemailTranscript(mixedVm), "voicemail mixed with business words never short-circuits");
+
+    // 5c2. Pure OTP voice prompt short-circuits; brand/lending OTP does NOT
+    auto otpRes = labelTranscript(sampleTranscript(
+        "otp-1", "Your one time password is eight four two one. Do not share this code."));
+    check(otpRes.at("customer_type") == "unknown" &&
+              otpRes.at("user_type").at("is_lending_user") == false &&
+              otpRes.at("user_type").at("is_gaming_user") == false && calls == 3,
+          "pure OTP voice prompt short-circuits without calling LLM");
+    TranscriptCall brandOtp;
+    brandOtp.call_id = "otp-brand";
+    brandOtp.segments.push_back({1, 0, 1000, "Your GCash loan one time password is 8421.", "channel-0"});
+    check(!isOtpTranscript(brandOtp), "OTP mentioning brand or loan never short-circuits");
+
+    // 5c3. Whisper noise tags ([BLANK_AUDIO], [RINGING], [BEEP], [MUSIC]) are stripped before short-circuit & prompt
+    {
+        TranscriptCall noisyGreet;
+        noisyGreet.segments.push_back({1, 0, 1000, "[BLANK_AUDIO] Hello? (silence) Opo. [NOISE]", "channel-0"});
+        check(isTrivialGreetingTranscript(noisyGreet), "noisy greeting still short-circuits");
+        TranscriptCall noisyVm;
+        noisyVm.segments.push_back({1, 0, 1000, "[RINGING] The subscriber cannot be reached. [BEEP]", "channel-0"});
+        check(isCarrierVoicemailTranscript(noisyVm), "noisy carrier voicemail still short-circuits");
+        TranscriptCall noisyOtp;
+        noisyOtp.segments.push_back({1, 0, 1000, "[TONE] Your one time password is 1234. [BLANK_AUDIO]", "channel-0"});
+        check(isOtpTranscript(noisyOtp), "noisy OTP still short-circuits");
+        TranscriptCall noisyCall;
+        noisyCall.segments.push_back({1, 0, 1000, "[BLANK_AUDIO]", "channel-0"});
+        noisyCall.segments.push_back({2, 1000, 2000, "[MUSIC] Your loan is due tomorrow. [SILENCE]", "channel-0"});
+        const auto msg = buildInferenceMessages(noisyCall).back().at("content").get<std::string>();
+        check(msg.find("BLANK_AUDIO") == std::string::npos && msg.find("MUSIC") == std::string::npos &&
+                  msg.find("SILENCE") == std::string::npos && msg.find("Your loan is due tomorrow.") != std::string::npos,
+              "Whisper noise tags are stripped from LLM prompt");
+    }
+
+    // 5d. Different call dates share cache (no date: in prompt) & Whisper repetition loop collapses
+    {
+        TranscriptCall d1, d2;
+        d1.call_id = "date-1";
+        d1.call_time = 1765339200;
+        d1.segments.push_back({1, 0, 1000, "Moca Moca. Thank you. Thank you. Thank you. Thank you. Thank you.", "channel-0"});
+        d2 = d1;
+        d2.call_id = "date-2";
+        d2.call_time = 1765425600;
+        const auto m1 = buildInferenceMessages(d1);
+        const auto m2 = buildInferenceMessages(d2);
+        const auto u1 = m1.back().at("content").get<std::string>();
+        check(m1 == m2 && u1.find("date:") == std::string::npos,
+              "call_time does not fragment prompt or transcript cache");
+        check(u1.find("Moca Moca.") != std::string::npos &&
+                  u1.find("Thank you. Thank you. Thank you.") == std::string::npos,
+              "Whisper repetition loop collapses while preserving doubled brand names");
+    }
+
     // 6. Multi-call batch inference packs N uncached calls into 1 HTTP request
     std::atomic<int> batchCalls{0};
     httplib::Server batchServer;
     batchServer.Post("/chat/completions", [&](const auto &req, auto &res) {
         ++batchCalls;
         const auto body = Json::parse(req.body);
+        const auto sysMsg = body.at("messages").front().at("content").template get<std::string>();
         const auto userMsg = body.at("messages").back().at("content").template get<std::string>();
+        check(sysMsg.find("BATCH MODE:") == std::string::npos &&
+                  userMsg.find("BATCH MODE:") != std::string::npos,
+              "batch instruction stays in user message so system prompt remains static for KV cache");
         check(userMsg.find("<CALL id=\"0\"") != std::string::npos &&
                   userMsg.find("<CALL id=\"1\"") != std::string::npos,
               "batch request contains multiple <CALL> blocks");
@@ -390,6 +463,68 @@ void batchSafety() {
     check(!batchNoReasoning && batches == 2, "reasoning policy isolates cache and respects opt-out");
     auto failed = inferBatchResults({call("auth failure"), call("auth failure two")});
     check(failed[0].error && failed[1].error && authErrors == 1, "authentication failure does not fan out");
+    clearLlmTranscriptCache();
+
+    // Verify L04 payment-context fallback (pure Maya Bank greeting does NOT fallback;
+    // gaming/payment ShopeePay omission DOES fallback) and First-Fit bin-packing (avoids stranded single).
+    std::atomic<int> ffBatches{0}, ffSingles{0};
+    httplib::Server ffServer;
+    ffServer.Post("/chat/completions", [&](const auto& req, auto& res) {
+        const auto data = Json::parse(req.body);
+        const auto msg = data["messages"].back()["content"].template get<std::string>();
+        Json out;
+        if (msg.starts_with("<CALL")) {
+            ++ffBatches;
+            Json arr = Json::array();
+            size_t pos = 0;
+            while ((pos = msg.find("<CALL id=\"", pos)) != std::string::npos) {
+                pos += 10;
+                const size_t endId = msg.find('"', pos);
+                const int id = std::stoi(msg.substr(pos, endId - pos));
+                const size_t blockEnd = msg.find("</CALL>", endId);
+                const auto block = msg.substr(endId, blockEnd - endId);
+                if (block.find("ShopeePay") != std::string::npos) {
+                    // Intentionally omit L04 on a gaming+payment call to verify single-call fallback triggers.
+                    arr.push_back(Json{{"id", id}, {"t", "gaming"}, {"c", 0.95},
+                                       {"h", Json::array({{{"g", "G01"}, {"k", {"online_casino"}}, {"e", {"online casino"}}}})}});
+                } else {
+                    arr.push_back(Json{{"id", id}, {"t", "unknown"}, {"c", 0.95}, {"h", Json::array()}});
+                }
+                pos = blockEnd;
+            }
+            out = {{"results", std::move(arr)}};
+        } else {
+            ++ffSingles;
+            out = Json{{"t", "both"}, {"c", 0.95},
+                       {"h", Json::array({{{"g", "L04"}, {"k", {"ShopeePay"}}, {"e", {"ShopeePay"}}},
+                                          {{"g", "G01"}, {"k", {"online_casino"}}, {"e", {"online casino"}}}})}};
+        }
+        res.set_content(Json{{"choices", Json::array({{{"message", {{"content", out.dump()}}}}})}}.dump(),
+                        "application/json");
+    });
+    LocalHttpListener ffListener(ffServer);
+    setenv("DASHSCOPE_BASE_URL", ffListener.url().c_str(), 1);
+    setenv("LLM_TRANSCRIPT_CACHE", "0", 1);
+
+    // 1) Pure Maya Bank greeting vs gaming ShopeePay omission
+    auto l04Res = inferBatchWithLlm({
+        call("Good morning! This is Paula from Maya Bank. Can I speak to Maria?"),
+        call("Does your online casino accept ShopeePay?"),
+    });
+    check(ffBatches == 1 && ffSingles == 1 &&
+              l04Res[0].at("customer_type") == "unknown" &&
+              l04Res[1].at("customer_type") == "both",
+          "pure bank greeting accepts batch result without fallback while payment-context omission triggers review");
+
+    // 2) First-Fit bin-packing: alternating 2750B and 250B calls pack into 2 batches with 0 stranded singles
+    // (sequential splitting would leave the final short call stranded in a 3rd single-call request)
+    ffBatches = 0;
+    ffSingles = 0;
+    auto bigCall = [&](char ch) { return call("long call " + std::string(2750, ch)); };
+    auto smallCall = [&](const std::string& tag) { return call("short neutral call " + tag + " " + std::string(220, 'z')); };
+    auto packRes = inferBatchWithLlm({bigCall('a'), bigCall('b'), smallCall("s1"), bigCall('c'), smallCall("s2")});
+    check(packRes.size() == 5 && ffBatches == 2 && ffSingles == 0,
+          "First-Fit bin-packing packs alternating long/short calls into 2 batches with 0 stranded singles");
     clearLlmTranscriptCache();
 }
 

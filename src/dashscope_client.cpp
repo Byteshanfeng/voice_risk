@@ -34,7 +34,9 @@
 namespace vr {
 
 static constexpr size_t kMaxResponseBytes = 4 * 1024 * 1024; // 4 MB
-static constexpr size_t kMaxCacheEntries = 4096;
+static size_t maxCacheEntries() {
+    return static_cast<size_t>(env::boundedInt("LLM_CACHE_MAX_ENTRIES", 65536, 256, 500000));
+}
 
 static size_t curlWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     if (nmemb > 0 && size > SIZE_MAX / nmemb)
@@ -203,11 +205,15 @@ std::string maskTranscriptIdentifiers(const std::string& text) {
     return result;
 }
 
-bool isUsableTranscriptText(const std::string& raw) {
+static std::string stripWhisperNoiseTags(const std::string& raw) {
     static const std::regex noise(
         R"re(\[(?:blank_audio|silence|music|noise|inaudible|applause|laughter|ringing|beep|tone)\]|\((?:blank_audio|silence|music|noise|inaudible|applause|laughter|ringing|beep|tone)\))re",
         std::regex::icase);
-    std::string cleaned = std::regex_replace(raw, noise, " ");
+    return std::regex_replace(raw, noise, " ");
+}
+
+bool isUsableTranscriptText(const std::string& raw) {
+    std::string cleaned = stripWhisperNoiseTags(raw);
     for (unsigned char c : cleaned) {
         if (std::isalnum(c) || c >= 0x80)
             return true;
@@ -664,11 +670,79 @@ static std::string shortChannelTag(const std::string& speakerId, const std::stri
     return speakerId.empty() ? "ch0" : speakerId;
 }
 
+static std::string collapseRepeatedPhrases(const std::string& text) {
+    // Collapse consecutive Whisper hallucination loops (1..8 word phrases repeated >= 3 times)
+    // down to 2 repetitions. Keeping 2 preserves legitimate doubled brand names (e.g. "Moca Moca").
+    std::vector<std::string> words;
+    std::vector<std::string> norms;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+        if (pos >= text.size()) break;
+        size_t end = pos;
+        while (end < text.size() && !std::isspace(static_cast<unsigned char>(text[end]))) ++end;
+        std::string w = text.substr(pos, end - pos);
+        std::string n;
+        n.reserve(w.size());
+        for (unsigned char c : w) {
+            if (std::isalnum(c)) n.push_back(static_cast<char>(std::tolower(c)));
+            else if (c >= 0x80) n.push_back(static_cast<char>(c));
+        }
+        words.push_back(std::move(w));
+        norms.push_back(std::move(n));
+        pos = end;
+    }
+    if (words.size() < 3) return text;
+
+    std::string out;
+    out.reserve(text.size());
+    auto appendWord = [&](const std::string& w) {
+        if (!out.empty()) out.push_back(' ');
+        out += w;
+    };
+
+    size_t i = 0;
+    while (i < words.size()) {
+        size_t bestUnit = 0;
+        size_t bestReps = 0;
+        const size_t maxUnit = std::min<size_t>(8, (words.size() - i) / 3);
+        for (size_t unit = 1; unit <= maxUnit; ++unit) {
+            bool nonEmpty = false;
+            for (size_t k = 0; k < unit; ++k) {
+                if (!norms[i + k].empty()) { nonEmpty = true; break; }
+            }
+            if (!nonEmpty) continue;
+            size_t reps = 1;
+            while (i + (reps + 1) * unit <= words.size()) {
+                bool match = true;
+                for (size_t k = 0; k < unit; ++k) {
+                    if (norms[i + reps * unit + k] != norms[i + k]) { match = false; break; }
+                }
+                if (!match) break;
+                ++reps;
+            }
+            if (reps >= 3) {
+                bestUnit = unit;
+                bestReps = reps;
+                break;
+            }
+        }
+        if (bestUnit > 0) {
+            for (size_t k = 0; k < bestUnit * 2; ++k) appendWord(words[i + k]);
+            i += bestUnit * bestReps;
+        } else {
+            appendWord(words[i]);
+            ++i;
+        }
+    }
+    return out;
+}
+
 static std::string compactTranscriptBody(const TranscriptCall& call) {
     // Merge adjacent turns from the same speaker/channel first, then sanitize to prevent cross-segment injection.
     std::vector<std::pair<std::string, std::string>> merged;
     for (const auto& seg : call.segments) {
-        std::string text = seg.raw_text;
+        std::string text = stripWhisperNoiseTags(seg.raw_text);
         auto l = text.find_first_not_of(" \t\r\n");
         if (l == std::string::npos) continue;
         auto r = text.find_last_not_of(" \t\r\n");
@@ -685,7 +759,7 @@ static std::string compactTranscriptBody(const TranscriptCall& call) {
     std::ostringstream oss;
     for (size_t i = 0; i < merged.size(); ++i) {
         if (i > 0) oss << '\n';
-        oss << '[' << merged[i].first << "] " << sanitizeForPrompt(merged[i].second);
+        oss << '[' << merged[i].first << "] " << collapseRepeatedPhrases(sanitizeForPrompt(merged[i].second));
     }
     std::string body = oss.str();
     const int maxChars = env::boundedInt("DASHSCOPE_MAX_TRANSCRIPT_CHARS", 6000, 200, 100000);
@@ -764,7 +838,7 @@ struct TranscriptLruCache {
                 } else {
                     items.emplace_front(key, obj["v"]);
                     index[key] = items.begin();
-                    if (items.size() > kMaxCacheEntries) {
+                    if (items.size() > maxCacheEntries()) {
                         index.erase(items.back().first);
                         items.pop_back();
                     }
@@ -810,14 +884,14 @@ struct TranscriptLruCache {
             } else {
                 items.emplace_front(key, val);
                 index[key] = items.begin();
-                if (items.size() > kMaxCacheEntries) {
+                if (items.size() > maxCacheEntries()) {
                     index.erase(items.back().first);
                     items.pop_back();
                 }
             }
             if (!cacheFile.empty()) {
                 ++diskLines;
-                if (diskLines > kMaxCacheEntries * 2) {
+                if (diskLines > maxCacheEntries() * 2) {
                     needCompact = true;
                     diskLines = items.size();
                     snapshot.assign(items.begin(), items.end());
@@ -893,7 +967,15 @@ void clearLlmTranscriptCache() {
     transcriptCache().clear();
 }
 
-bool isTrivialGreetingTranscript(const TranscriptCall& call) {
+static std::vector<std::string> cleanTranscriptSegments(const TranscriptCall& call) {
+    std::vector<std::string> out;
+    out.reserve(call.segments.size());
+    for (const auto& seg : call.segments)
+        out.push_back(sanitizeForPrompt(stripWhisperNoiseTags(seg.raw_text)));
+    return out;
+}
+
+static bool isTrivialGreetingCleaned(const std::vector<std::string>& segments) {
     static const std::set<std::string> kTrivialWords = {
         "hello", "halo", "helo", "hi", "hey", "yes", "yeah", "yep", "no", "nope",
         "ok", "okay", "opo", "po", "oho", "ho", "bye", "goodbye", "thank", "thanks",
@@ -903,8 +985,7 @@ bool isTrivialGreetingTranscript(const TranscriptCall& call) {
         "pls", "sige", "oo", "hindi", "wala", "teka",
     };
     size_t wordCount = 0;
-    for (const auto& seg : call.segments) {
-        const std::string text = sanitizeForPrompt(seg.raw_text);
+    for (const auto& text : segments) {
         std::string token;
         auto flushToken = [&]() -> bool {
             if (token.empty()) return true;
@@ -929,6 +1010,220 @@ bool isTrivialGreetingTranscript(const TranscriptCall& call) {
         if (!flushToken()) return false;
     }
     return wordCount > 0;
+}
+
+bool isTrivialGreetingTranscript(const TranscriptCall& call) {
+    return isTrivialGreetingCleaned(cleanTranscriptSegments(call));
+}
+
+static bool isCarrierVoicemailCleaned(const std::vector<std::string>& segments) {
+    // Strict whitelist short-circuit for standard PH carrier / voicemail prompts.
+    // Any digit, non-ASCII text, or unrecognized residual word falls back to LLM.
+    std::string normalized;
+    for (const auto& text : segments) {
+        for (unsigned char c : text) {
+            if (std::isdigit(c) || c >= 0x80) return false;
+            if (std::isalpha(c)) {
+                normalized.push_back(static_cast<char>(std::tolower(c)));
+            } else if (c != '\'') {
+                if (!normalized.empty() && normalized.back() != ' ') normalized.push_back(' ');
+            }
+        }
+        if (!normalized.empty() && normalized.back() != ' ') normalized.push_back(' ');
+    }
+    if (!normalized.empty() && normalized.back() == ' ') normalized.pop_back();
+    if (normalized.empty() || normalized.size() > 400) return false;
+
+    static const std::array<const char*, 16> kStrongVoicemailCues = {
+        "subscriber cannot be reached",
+        "cannot be reached at the moment",
+        "out of coverage area",
+        "number you have dialed",
+        "number you dialed",
+        "automated voice messaging system",
+        "voice messaging system",
+        "leave a message after the tone",
+        "leave your message after the beep",
+        "leave a message after the beep",
+        "mailbox is full",
+        "cannot be completed as dialed",
+        "ang numerong iyong tinatawagan",
+        "ang numerong tinatawagan",
+        "hindi maabot sa ngayon",
+        "hindi makontak sa ngayon",
+    };
+
+    const std::string padded = " " + normalized + " ";
+    bool hasStrongCue = false;
+    for (const char* cue : kStrongVoicemailCues) {
+        if (padded.find(std::string(" ") + cue + " ") != std::string::npos) {
+            hasStrongCue = true;
+            break;
+        }
+    }
+    if (!hasStrongCue) return false;
+
+    static const std::array<const char*, 36> kTemplatePhrases = {
+        "your call has been forwarded to an automated voice messaging system",
+        "your call has been forwarded to a voice messaging system",
+        "the subscriber cannot be reached",
+        "subscriber cannot be reached",
+        "cannot be reached at the moment",
+        "either unattended or out of coverage area",
+        "out of coverage area",
+        "the number you have dialed is",
+        "the number you dialed is",
+        "number you have dialed",
+        "number you dialed",
+        "automated voice messaging system",
+        "voice messaging system",
+        "at the tone please record your message",
+        "please record your message",
+        "when you have finished recording",
+        "you may hang up or press",
+        "leave a message after the tone",
+        "leave your message after the beep",
+        "leave a message after the beep",
+        "please try your call later",
+        "please try again later",
+        "please call again later",
+        "is not available at the moment",
+        "is currently unavailable",
+        "is busy at the moment",
+        "cannot be completed as dialed",
+        "check the number and dial again",
+        "mailbox is full",
+        "voice mailbox",
+        "ang numerong iyong tinatawagan ay",
+        "ang numerong tinatawagan mo ay",
+        "hindi maabot sa ngayon",
+        "hindi makontak sa ngayon",
+        "pakisubukan muli mamaya",
+        "subukan muli mamaya",
+    };
+
+    std::string residual = padded;
+    for (const char* phrase : kTemplatePhrases) {
+        const std::string needle = std::string(" ") + phrase + " ";
+        size_t pos = residual.find(needle);
+        while (pos != std::string::npos) {
+            residual.replace(pos, needle.size(), " ");
+            pos = residual.find(needle, pos);
+        }
+    }
+
+    static const std::set<std::string> kAllowedResidualWords = {
+        "the", "a", "an", "is", "are", "be", "to", "of", "or", "and", "at", "in", "on", "for",
+        "your", "you", "call", "number", "phone", "line", "subscriber", "moment", "now", "later",
+        "please", "sorry", "thank", "thanks", "goodbye", "bye", "hello", "hi", "try", "again",
+        "after", "tone", "beep", "message", "voicemail", "hang", "up", "cannot", "cant", "not",
+        "available", "unavailable", "busy", "reached", "forwarded", "po", "ay", "na", "sa", "ng",
+        "wala", "muli", "mamaya", "ang", "mo", "iyong", "hindi", "maabot", "makontak",
+    };
+
+    std::istringstream iss(residual);
+    std::string w;
+    while (iss >> w) {
+        if (!kAllowedResidualWords.count(w)) return false;
+    }
+    return true;
+}
+
+bool isCarrierVoicemailTranscript(const TranscriptCall& call) {
+    return isCarrierVoicemailCleaned(cleanTranscriptSegments(call));
+}
+
+static bool isOtpCleaned(const std::vector<std::string>& segments) {
+    // Strict whitelist short-circuit for pure automated OTP / verification-code voice calls.
+    // Any non-ASCII text or unrecognized business/brand word falls back to LLM.
+    std::string normalized;
+    for (const auto& text : segments) {
+        for (unsigned char c : text) {
+            if (c >= 0x80) return false;
+            if (std::isalnum(c)) {
+                normalized.push_back(static_cast<char>(std::tolower(c)));
+            } else if (c != '\'') {
+                if (!normalized.empty() && normalized.back() != ' ') normalized.push_back(' ');
+            }
+        }
+        if (!normalized.empty() && normalized.back() != ' ') normalized.push_back(' ');
+    }
+    if (!normalized.empty() && normalized.back() == ' ') normalized.pop_back();
+    if (normalized.empty() || normalized.size() > 300) return false;
+
+    static const std::array<const char*, 6> kStrongOtpCues = {
+        "one time password",
+        "onetime password",
+        "one time pin",
+        "verification code",
+        "security code",
+        "otp code",
+    };
+    const std::string padded = " " + normalized + " ";
+    bool hasStrongCue = false;
+    for (const char* cue : kStrongOtpCues) {
+        if (padded.find(std::string(" ") + cue + " ") != std::string::npos) {
+            hasStrongCue = true;
+            break;
+        }
+    }
+    if (!hasStrongCue) return false;
+
+    static const std::set<std::string> kAllowedOtpWords = {
+        "your", "the", "a", "an", "is", "are", "this", "that", "it", "to", "for", "of", "in", "on", "with", "anyone",
+        "one", "time", "onetime", "password", "pin", "otp", "verification", "security", "code", "number", "passcode",
+        "do", "not", "dont", "never", "share", "give", "tell", "repeat", "again", "once", "more", "i", "will",
+        "please", "enter", "use", "valid", "minutes", "seconds", "thank", "you", "goodbye", "bye", "hello", "hi",
+        "zero", "oh", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    };
+
+    std::istringstream iss(normalized);
+    std::string w;
+    while (iss >> w) {
+        bool allDigits = !w.empty() && std::all_of(w.begin(), w.end(), [](unsigned char c) { return std::isdigit(c); });
+        if (!allDigits && !kAllowedOtpWords.count(w)) return false;
+    }
+    return true;
+}
+
+bool isOtpTranscript(const TranscriptCall& call) {
+    return isOtpCleaned(cleanTranscriptSegments(call));
+}
+
+static std::string normalizeCacheMessages(const nlohmann::json& messages) {
+    // Normalize case, punctuation and whitespace ONLY inside <UNTRUSTED_TRANSCRIPT>...</UNTRUSTED_TRANSCRIPT>,
+    // preserving outer metadata (e.g. lang:tl-PH) and delimiter boundaries verbatim.
+    nlohmann::json copy = messages;
+    if (copy.is_array() && !copy.empty() && copy.back().is_object() &&
+        copy.back().contains("content") && copy.back()["content"].is_string()) {
+        const auto& raw = copy.back()["content"].get_ref<const std::string&>();
+        constexpr std::string_view openTag = "<UNTRUSTED_TRANSCRIPT>\n";
+        constexpr std::string_view closeTag = "\n</UNTRUSTED_TRANSCRIPT>";
+        const size_t bodyStart = raw.find(openTag);
+        const size_t bodyEnd = raw.rfind(closeTag);
+        if (bodyStart != std::string::npos && bodyEnd != std::string::npos && bodyEnd >= bodyStart + openTag.size()) {
+            const size_t innerStart = bodyStart + openTag.size();
+            std::string norm;
+            norm.reserve(bodyEnd - innerStart);
+            bool prevSpace = false;
+            for (size_t idx = innerStart; idx < bodyEnd; ++idx) {
+                const unsigned char c = static_cast<unsigned char>(raw[idx]);
+                if (std::isalnum(c)) {
+                    norm.push_back(static_cast<char>(std::tolower(c)));
+                    prevSpace = false;
+                } else if (c >= 0x80) {
+                    norm.push_back(static_cast<char>(c));
+                    prevSpace = false;
+                } else if (!prevSpace && !norm.empty()) {
+                    norm.push_back(' ');
+                    prevSpace = true;
+                }
+            }
+            if (!norm.empty() && norm.back() == ' ') norm.pop_back();
+            copy.back()["content"] = raw.substr(0, innerStart) + norm + raw.substr(bodyEnd);
+        }
+    }
+    return copy.dump();
 }
 
 static nlohmann::json trivialGreetingLabels() {
@@ -996,21 +1291,7 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
         }
     }
 
-    std::string dateStr;
-    if (call.call_time > 0 && call.call_time <= 253402300799LL - 8 * 3600 &&
-        call.call_time <= static_cast<int64_t>(std::numeric_limits<std::time_t>::max()) - 8 * 3600) {
-        std::time_t phtTs = static_cast<std::time_t>(call.call_time) + 8 * 3600;
-        std::tm tmBuf{};
-        if (gmtime_r(&phtTs, &tmBuf) && tmBuf.tm_year >= -1899 && tmBuf.tm_year <= 8099) {
-            char timeBuf[32];
-            std::snprintf(timeBuf, sizeof(timeBuf), "%04d-%02d-%02d",
-                          tmBuf.tm_year + 1900, tmBuf.tm_mon + 1, tmBuf.tm_mday);
-            dateStr = timeBuf;
-        }
-    }
-
     std::string userContent = "lang:" + call.detected_language;
-    if (!dateStr.empty()) userContent += " date:" + dateStr;
     userContent += "\n<UNTRUSTED_TRANSCRIPT>\n" + compactTranscriptBody(call) + "\n</UNTRUSTED_TRANSCRIPT>";
     messages.push_back({{"role", "user"}, {"content", std::move(userContent)}});
     return messages;
@@ -1147,10 +1428,21 @@ bool groundedBatchItem(const Json& item, const Json& normalized, const std::stri
     const auto& lending = groups.at("lending_groups");
     // A strong cue can trigger single-call review, never a locally inferred label.
     static const std::regex loan(R"(\b(?:loans?|pautang|paylater)\b)", std::regex::icase);
+    static const std::regex paymentContextCue(
+        R"(\b(?:repay|repayment|bayad|magbayad|overdue|past due|due date|utang|balanse|balance|penalty|multa|late fee|settlement|bill|accept|pay|via|using|cash in|cash out|withdraw|withdrawal|deposit|transfer|wallet|channel)\b)",
+        std::regex::icase);
     static const std::regex payment(R"(\b(?:g-?cash|paymaya|maya bank|shopeepay|bpi)\b)", std::regex::icase);
     static const std::regex gaming(R"(\b(?:online casino|bingo ?plus|arena ?plus|okbet)\b)", std::regex::icase);
+    const bool hasPaymentContext =
+        lending.at(0).at("matched").get<bool>() ||
+        lending.at(1).at("matched").get<bool>() ||
+        lending.at(2).at("matched").get<bool>() ||
+        groups.at("gaming_groups").at(0).at("matched").get<bool>() ||
+        groups.at("gaming_groups").at(1).at("matched").get<bool>() ||
+        std::regex_search(text, loan) ||
+        std::regex_search(text, paymentContextCue);
     if ((!lending.at(2).at("matched").get<bool>() && std::regex_search(text, loan)) ||
-        (!lending.at(3).at("matched").get<bool>() && std::regex_search(text, payment)) ||
+        (!lending.at(3).at("matched").get<bool>() && hasPaymentContext && std::regex_search(text, payment)) ||
         (!groups.at("gaming_groups").at(0).at("matched").get<bool>() && std::regex_search(text, gaming)))
         return false;
     auto hitKeyword = [](const Json& group, const char* keyword) {
@@ -1266,10 +1558,14 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
                 results[i].labels = unavailableLabels(call.segments.empty() ? "empty_transcript" : "noise_only");
                 continue;
             }
-            if (skipGreeting && isTrivialGreetingTranscript(call)) {
-                LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
-                results[i].labels = trivialGreetingLabels();
-                continue;
+            if (skipGreeting) {
+                const auto cleaned = cleanTranscriptSegments(call);
+                if (isTrivialGreetingCleaned(cleaned) || isCarrierVoicemailCleaned(cleaned) ||
+                    isOtpCleaned(cleaned)) {
+                    LOG_INFO_KV("dashscope", "LLM trivial greeting/voicemail/otp short-circuit", {{"tokens_saved", true}});
+                    results[i].labels = trivialGreetingLabels();
+                    continue;
+                }
             }
             if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
             slot.messages = buildInferenceMessages(call, prompt, examples, schema);
@@ -1280,9 +1576,9 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
                 content.size() <= static_cast<size_t>(batchLimit / 2) &&
                 !std::regex_search(content, callMarkup);
             if (cache) {
-                // Include the exact masked messages, policy and protocol. A single-call
-                // audit must never silently read a previous multi-call prediction.
-                slot.key = sha256Hex(policy + slot.messages.dump() + (canBatch ? batchInstruction : ""));
+                // Include the exact masked messages (with casing/punctuation-normalized user text), policy and protocol.
+                // A single-call audit must never silently read a previous multi-call prediction.
+                slot.key = sha256Hex(policy + normalizeCacheMessages(slot.messages) + (canBatch ? batchInstruction : ""));
                 slot.reserved = transcriptCache().reserve(slot.key, results[i].labels, file, slot.owner, slot.wait);
                 if (!slot.reserved) {
                     LOG_INFO_KV("dashscope", "LLM transcript cache hit",
@@ -1295,24 +1591,44 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
         } catch (...) { fail(i); }
     }
 
-    size_t cursor = 0;
-    while (cursor < pending.size()) {
-        const size_t start = cursor;
+    // Pack pending calls with First-Fit bin-packing so short calls fill remaining space
+    // in existing batches instead of being stranded into extra single-call requests.
+    struct BatchGroup {
+        std::vector<size_t> indices;
         std::string user;
-        while (cursor < pending.size() && cursor - start < 20) {
-            const auto& messages = slots[pending[cursor]].messages;
-            auto block = "<CALL id=\"" + std::to_string(cursor - start) + "\">\n" +
-                         messages.back()["content"].get<std::string>() + "\n</CALL>\n";
-            if (cursor > start && (user.size() + block.size() > static_cast<size_t>(batchLimit) ||
-                                   messages.front() != slots[pending[start]].messages.front())) break;
-            user += block;
-            ++cursor;
+        std::string systemKey;
+    };
+    std::vector<BatchGroup> groups;
+    for (size_t idx : pending) {
+        const auto& messages = slots[idx].messages;
+        const auto& content = messages.back()["content"].get_ref<const std::string&>();
+        const auto& sysKey = messages.front()["content"].get_ref<const std::string&>();
+        bool placed = false;
+        for (auto& g : groups) {
+            if (g.indices.size() >= 20 || g.systemKey != sysKey) continue;
+            auto block = "<CALL id=\"" + std::to_string(g.indices.size()) + "\">\n" + content + "\n</CALL>\n";
+            if (g.user.size() + block.size() <= static_cast<size_t>(batchLimit)) {
+                g.user += block;
+                g.indices.push_back(idx);
+                placed = true;
+                break;
+            }
         }
-        const size_t size = cursor - start;
-        if (size == 1) { single(pending[start]); continue; }
-        auto messages = slots[pending[start]].messages;
-        messages.front()["content"] = messages.front()["content"].get<std::string>() + batchInstruction;
-        messages.back()["content"] = std::move(user);
+        if (!placed) {
+            BatchGroup g;
+            g.systemKey = sysKey;
+            g.user = "<CALL id=\"0\">\n" + content + "\n</CALL>\n";
+            g.indices.push_back(idx);
+            groups.push_back(std::move(g));
+        }
+    }
+
+    for (auto& g : groups) {
+        const size_t size = g.indices.size();
+        if (size == 1) { single(g.indices[0]); continue; }
+        auto messages = slots[g.indices[0]].messages;
+        // Keep system prompt 100% static so single-call and batch requests share provider KV prefix cache.
+        messages.back()["content"] = std::move(g.user) + batchInstruction;
         const int maxTokens = std::max(env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072),
                                        static_cast<int>(size) * 256);
         std::vector<Json> items(size);
@@ -1330,13 +1646,13 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
                 }
             }
         } catch (const EndpointUnavailable&) {
-            for (size_t b = start; b < cursor; ++b) fail(pending[b]);
+            for (size_t i : g.indices) fail(i);
             continue;
         } catch (const std::exception& e) {
             LOG_WARN("dashscope", std::string("batch inference failed, falling back to single-call: ") + e.what());
         }
         for (size_t b = 0; b < size; ++b) {
-            const auto i = pending[start + b];
+            const auto i = g.indices[b];
             if (occurrences[b] == 1) {
                 try {
                     auto normalized = normalizeLlmOutput(items[b]);
