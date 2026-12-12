@@ -132,10 +132,12 @@ int main(int argc, char **argv) {
         WhisperLogScope whisperLogs;
         const std::string mode = argc > 1 ? argv[1] : "";
         const int batchSize = env::boundedInt("DASHSCOPE_BATCH_SIZE", 5, 1, 20);
+        const int asrWorkers = env::boundedInt("ASR_WORKERS", 1, 1, 16);
         struct Lifecycle {
             Json fields;
             ~Lifecycle() { LOG_INFO_KV("worker", "process shutdown", fields); }
-        } lifecycle{Json{{"mode", mode}, {"batch_size", batchSize}, {"LABEL_WORKERS", env::boundedInt("LABEL_WORKERS", 4, 1, 32)},
+        } lifecycle{Json{{"mode", mode}, {"batch_size", batchSize}, {"ASR_WORKERS", asrWorkers},
+            {"LABEL_WORKERS", env::boundedInt("LABEL_WORKERS", 4, 1, 32)},
             {"LOG_LEVEL", env::envOrDef("LOG_LEVEL", "INFO")}, {"LOG_FORMAT", env::envOrDef("LOG_FORMAT", "text")}}};
         LOG_INFO_KV("worker", "process startup", lifecycle.fields);
         if (mode == "init-db" && argc == 2) {
@@ -155,35 +157,50 @@ int main(int argc, char **argv) {
                     files.push_back(entry.path());
             std::sort(files.begin(), files.end());
             installWorkerSignals();
-            std::optional<Store> db;
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
             LabelOutput output(true);
-            size_t attempted = 0;
-            auto stage = workers > 1 || batchSize > 1 ? makeLabelStage(workers, batchSize, output) : nullptr;
-            for (size_t i = 0; i < files.size(); ++i) {
-                if (stopWorker.load(std::memory_order_relaxed) ||
-                    (stage && !stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); }))) break;
-                const auto& file = files[i];
-                ++attempted;
-                ScopedLogContext context(file.stem().string());
-                try {
-                    if (!db) db.emplace();
-                    Recording rec{"", file.string(), {}, {}};
-                    if (stage) {
-                        if (!stage->push({prepareRecording(*db, std::move(rec)), {}, {}, i}))
-                            throw std::runtime_error("label queue closed before handoff");
-                    } else output.emit(i, runRecording(*db, std::move(rec)).dump());
-                } catch (const SqlError &e) {
-                    db.reset();
-                    output.emitError(i, file.string(), e.what());
-                } catch (const std::exception &e) {
-                    // Preserve sorted directory output order, including failures.
-                    output.emitError(i, file.string(), e.what());
+            std::atomic<size_t> nextIndex{0};
+            auto stage = (asrWorkers > 1 || workers > 1 || batchSize > 1)
+                ? makeLabelStage(workers, batchSize, output) : nullptr;
+            auto runBatchWorker = [&] {
+                std::optional<Store> db;
+                while (true) {
+                    if (stopWorker.load(std::memory_order_relaxed) ||
+                        (stage && !stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); }))) break;
+                    const size_t i = nextIndex.fetch_add(1, std::memory_order_relaxed);
+                    if (i >= files.size()) break;
+                    const auto& file = files[i];
+                    ScopedLogContext context(file.stem().string());
+                    try {
+                        if (!db) db.emplace();
+                        Recording rec{"", file.string(), {}, {}};
+                        if (stage) {
+                            if (!stage->push({prepareRecording(*db, std::move(rec)), {}, {}, i}))
+                                throw std::runtime_error("label queue closed before handoff");
+                        } else output.emit(i, runRecording(*db, std::move(rec)).dump());
+                    } catch (const SqlError &e) {
+                        db.reset();
+                        output.emitError(i, file.string(), e.what());
+                    } catch (const std::exception &e) {
+                        // Preserve sorted directory output order, including failures.
+                        output.emitError(i, file.string(), e.what());
+                    }
                 }
+            };
+            if (asrWorkers > 1 && files.size() > 1) {
+                const size_t nThreads = std::min(static_cast<size_t>(asrWorkers), files.size());
+                std::vector<std::thread> producers;
+                producers.reserve(nThreads);
+                for (size_t t = 0; t < nThreads; ++t) producers.emplace_back(runBatchWorker);
+                for (auto& t : producers) t.join();
+            } else {
+                runBatchWorker();
             }
+            const size_t attempted = std::min(nextIndex.load(std::memory_order_relaxed), files.size());
             if (stage) { stage->close(); stage->join(); }
             LOG_INFO_KV("worker", "batch completed",
-                        {{"mode", mode}, {"total", files.size()}, {"succeeded", attempted - output.failures()},
+                        {{"mode", mode}, {"ASR_WORKERS", asrWorkers}, {"total", files.size()},
+                         {"succeeded", attempted - output.failures()},
                          {"failed", output.failures()}, {"unprocessed", files.size() - attempted},
                          {"total_ms", elapsedMs(started)}});
             return output.failed() || stopWorker.load(std::memory_order_relaxed) || attempted < files.size() ? 1 : 0;
@@ -230,66 +247,78 @@ int main(int argc, char **argv) {
             installWorkerSignals();
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
             LabelOutput output(false);
-            auto stage = workers > 1 || batchSize > 1 ? makeLabelStage(workers, batchSize, output) : nullptr;
+            auto stage = (asrWorkers > 1 || workers > 1 || batchSize > 1)
+                ? makeLabelStage(workers, batchSize, output) : nullptr;
 
-            std::optional<Store> db;
-            auto idleBackoff = std::chrono::milliseconds(200);
-            while (!stopWorker.load(std::memory_order_relaxed)) {
-                try {
-                    if (!db)
-                        db.emplace();
-                    if (stopWorker.load(std::memory_order_relaxed))
-                        break;
-                    if (stage) {
-                        if (!stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); })) break;
-                        if (auto task = db->claim()) {
-                            std::shared_ptr<TaskHeartbeat> heartbeat;
-                            try {
-                                heartbeat = std::make_shared<TaskHeartbeat>(*task);
-                                auto prepared = prepareRecording(*db, task->recording, &*task);
-                                // A claimed task is always handed off, even when a
-                                // signal arrives during ASR. Consumers drain it.
-                                if (!stage->push({std::move(prepared), *task, heartbeat}))
-                                    throw std::runtime_error("label queue closed before handoff");
-                            } catch (const SqlError& e) {
-                                heartbeat.reset();
-                                db.reset();
+            auto runOfflineLoop = [&] {
+                std::optional<Store> db;
+                auto idleBackoff = std::chrono::milliseconds(200);
+                while (!stopWorker.load(std::memory_order_relaxed)) {
+                    try {
+                        if (!db)
+                            db.emplace();
+                        if (stopWorker.load(std::memory_order_relaxed))
+                            break;
+                        if (stage) {
+                            if (!stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); })) break;
+                            if (auto task = db->claim()) {
+                                std::shared_ptr<TaskHeartbeat> heartbeat;
                                 try {
-                                    db.emplace();
-                                    failTask(*db, *task, e.what());
-                                } catch (...) {
+                                    heartbeat = std::make_shared<TaskHeartbeat>(*task);
+                                    auto prepared = prepareRecording(*db, task->recording, &*task);
+                                    // A claimed task is always handed off, even when a
+                                    // signal arrives during ASR. Consumers drain it.
+                                    if (!stage->push({std::move(prepared), *task, heartbeat}))
+                                        throw std::runtime_error("label queue closed before handoff");
+                                } catch (const SqlError& e) {
+                                    heartbeat.reset();
                                     db.reset();
+                                    try {
+                                        db.emplace();
+                                        failTask(*db, *task, e.what());
+                                    } catch (...) {
+                                        db.reset();
+                                    }
+                                    throw;
+                                } catch (const std::exception& e) {
+                                    heartbeat.reset();
+                                    failTask(*db, *task, e.what());
+                                    throw;
                                 }
-                                throw;
-                            } catch (const std::exception& e) {
-                                heartbeat.reset();
-                                failTask(*db, *task, e.what());
-                                throw;
+                                idleBackoff = std::chrono::milliseconds(200);
+                                continue;
                             }
+                        } else if (processOneTask(*db)) {
                             idleBackoff = std::chrono::milliseconds(200);
                             continue;
                         }
-                    } else if (processOneTask(*db)) {
-                        idleBackoff = std::chrono::milliseconds(200);
-                        continue;
+                    } catch (const SqlError &e) {
+                        db.reset();
+                        LOG_ERROR("worker", e.what());
+                    } catch (const std::exception &e) {
+                        LOG_ERROR("worker", e.what());
                     }
-                } catch (const SqlError &e) {
-                    db.reset();
-                    LOG_ERROR("worker", e.what());
-                } catch (const std::exception &e) {
-                    LOG_ERROR("worker", e.what());
+                    const auto deadline = std::chrono::steady_clock::now() + idleBackoff;
+                    while (!stopWorker.load(std::memory_order_relaxed)) {
+                        const auto now = std::chrono::steady_clock::now();
+                        if (now >= deadline) break;
+                        // Signal handlers only set the atomic flag; check it at least every 50 ms.
+                        std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(50)));
+                    }
+                    idleBackoff = std::min(idleBackoff * 2, std::chrono::milliseconds(1500));
                 }
-                const auto deadline = std::chrono::steady_clock::now() + idleBackoff;
-                while (!stopWorker.load(std::memory_order_relaxed)) {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (now >= deadline) break;
-                    // Signal handlers only set the atomic flag; check it at least every 50 ms.
-                    std::this_thread::sleep_until(std::min(deadline, now + std::chrono::milliseconds(50)));
-                }
-                idleBackoff = std::min(idleBackoff * 2, std::chrono::milliseconds(1500));
+            };
+            if (asrWorkers > 1) {
+                std::vector<std::thread> producers;
+                producers.reserve(static_cast<size_t>(asrWorkers));
+                for (int t = 0; t < asrWorkers; ++t) producers.emplace_back(runOfflineLoop);
+                for (auto& t : producers) t.join();
+            } else {
+                runOfflineLoop();
             }
             if (stage) { stage->close(); stage->join(); }
-            LOG_INFO_KV("worker", "graceful drain completed", {{"mode", mode}, {"LABEL_WORKERS", workers}});
+            LOG_INFO_KV("worker", "graceful drain completed",
+                        {{"mode", mode}, {"ASR_WORKERS", asrWorkers}, {"LABEL_WORKERS", workers}});
         } else {
             LOG_ERROR("worker", "voice_risk_mvp init-db | run <audio> [call_id [caller_number [callee_number]]]"
                          " | batch <directory> | relabel <call_id> [transcript_id]"

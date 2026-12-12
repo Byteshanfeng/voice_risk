@@ -22,6 +22,8 @@ Copy `.env.example` to `.env` (`chmod 600 .env`) and verify every required item 
 | `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` | Dedicated least-privilege MySQL 8 account (no root). |
 | `DASHSCOPE_BASE_URL` / `DASHSCOPE_API_KEY` / `DASHSCOPE_MODEL` | Commercial API endpoint & key with SLA (e.g., `deepseek-chat` or `qwen-plus`). |
 | `WHISPER_INITIAL_PROMPT` | Keep empty `""` to prevent Whisper brand-list hallucinations during silence/noise. |
+| `ASR_WORKERS` | `2`–`4` on GPU / multi-core nodes (shares one loaded Whisper model across threads, naturally overlapping OSS downloads with ASR). |
+| `ASR_MAX_DURATION_SEC` | `300` (5 min cap prevents 10+ min outlier calls from blocking workers; set `0` for unlimited). |
 | `OFFLINE_LEASE_SECONDS` | `600` (10 min; clamped `60..3600`) so extra-long 10+ min `.rec` files do not expire mid-ASR. |
 | `FFMPEG_TIMEOUT_SECONDS` | `120`–`300` (clamped `5..3600`). |
 | `S3_TIMEOUT_SECONDS` | `60` (handles 10+ MB `.rec` downloads over cross-region OSS). |

@@ -160,12 +160,18 @@ void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
 std::vector<std::vector<float>> detail::decodeRecordingPcm(const fs::path& audio, int count) {
     if (count < 1 || count > 64)
         throw std::runtime_error("invalid audio channel count");
-    const std::vector<std::string> args = {
+    const int maxDurationSec = env::boundedInt("ASR_MAX_DURATION_SEC", 0, 0, 86400);
+    std::vector<std::string> args = {
         "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i",
-        fs::absolute(audio).string(), "-map", "0:a:0", "-ac", std::to_string(count),
+        fs::absolute(audio).string(), "-map", "0:a:0", "-ac", std::to_string(count)};
+    if (maxDurationSec > 0) {
+        args.push_back("-t");
+        args.push_back(std::to_string(maxDurationSec));
+    }
+    args.insert(args.end(), {
         // Keep the planar conversion kernels used by the original decoder.
         "-af", "aformat=sample_fmts=u8p|s16p|s32p|s64p|fltp|dblp,aresample=16000:osf=s16p",
-        "-ar", "16000", "-f", "s16le", "-c:a", "pcm_s16le", "pipe:1"};
+        "-ar", "16000", "-f", "s16le", "-c:a", "pcm_s16le", "pipe:1"});
 
     constexpr size_t maxPcmBytes = 512ULL * 1024 * 1024;
     const size_t frameBytes = static_cast<size_t>(count) * 2;

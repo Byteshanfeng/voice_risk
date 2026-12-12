@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace vr {
-// A single producer and a bounded set of consumers. Once accepted, every item
+// One or more producers and a bounded set of consumers. Once accepted, every item
 // is handled even after close(); close prevents new work and wakes all waiters.
 // The handler owns item-level error handling. No worker exception escapes the
 // thread; the error callback must finish recording/reporting the failure.
@@ -86,7 +86,7 @@ template <class T> class BoundedStage {
             items.push_back(std::move(queue_.front().item));
             queue_.pop_front();
         }
-        writable_.notify_one();
+        writable_.notify_all();
     }
     void consume() noexcept {
         std::vector<T> items;

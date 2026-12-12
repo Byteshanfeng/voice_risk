@@ -106,6 +106,8 @@ services:
     env_file: .env
     environment:
       <<: [*db-connection, *logging-env]
+      ASR_WORKERS: ${ASR_WORKERS:-2}
+      ASR_MAX_DURATION_SEC: ${ASR_MAX_DURATION_SEC:-300}
       OFFLINE_LEASE_SECONDS: ${OFFLINE_LEASE_SECONDS:-600}
       WHISPER_MODEL_PATH: /models/ggml-medium.bin
       WHISPER_USE_GPU: "0"
