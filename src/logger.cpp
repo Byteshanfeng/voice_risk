@@ -62,6 +62,7 @@ struct Logger {
     Config config;
     std::ofstream file;
     uint64_t bytes = 0;
+    bool fileFailed = false;
     void open() {
         if (file.is_open()) file.close();
         file.clear();
@@ -173,6 +174,29 @@ std::string textValue(const nlohmann::json& value) {
     }
     return quoted(value);
 }
+std::string formatLine(const Config& cfg, LogLevel level, std::string_view component,
+                       std::string_view message, nlohmann::json event) {
+    if (!event.is_object()) event = nlohmann::json::object();
+    event["ts"] = timestamp();
+    event["level"] = levelName(level);
+    std::ostringstream tid;
+    tid << std::hex << std::hash<std::thread::id>{}(std::this_thread::get_id());
+    event["tid"] = tid.str();
+    event["component"] = component;
+    event["msg"] = message;
+    if (context.call_id) event["call_id"] = *context.call_id;
+    if (context.task_id) event["task_id"] = *context.task_id;
+    if (context.request_id) event["request_id"] = *context.request_id;
+    event = sanitize(event, cfg);
+    if (cfg.json) return quoted(event) + '\n';
+    auto line = event["ts"].get<std::string>() + " [" + event["level"].get<std::string>() + "] [t:" +
+        event["tid"].get<std::string>() + "] [" + textValue(event["component"]) + "]";
+    for (auto it = event.begin(); it != event.end(); ++it) {
+        if (it.key() == "ts" || it.key() == "level" || it.key() == "tid" || it.key() == "component" || it.key() == "msg") continue;
+        line += " " + textValue(it.key()) + "=" + textValue(it.value());
+    }
+    return line + " msg=" + quoted(event["msg"]) + '\n';
+}
 } // namespace
 
 ScopedLogContext::ScopedLogContext(LogContext next) : previous_(context) {
@@ -190,6 +214,7 @@ void configureLoggerFromEnv() {
     auto& state = logger();
     std::lock_guard lock(state.mutex);
     state.config = Config();
+    state.fileFailed = false;
     state.open();
 }
 bool logEnabled(LogLevel level) noexcept {
@@ -213,45 +238,33 @@ void logEvent(LogLevel level, std::string_view component, std::string_view messa
         std::lock_guard lock(state.mutex);
         const auto& cfg = state.config;
         if (level < cfg.level) return;
-        auto event = fields.is_object() ? fields : nlohmann::json::object();
-        // Reserved metadata and thread correlation cannot be overwritten by fields.
-        event["ts"] = timestamp();
-        event["level"] = levelName(level);
-        std::ostringstream tid;
-        tid << std::hex << std::hash<std::thread::id>{}(std::this_thread::get_id());
-        event["tid"] = tid.str();
-        event["component"] = component;
-        event["msg"] = message;
-        if (context.call_id) event["call_id"] = *context.call_id;
-        if (context.task_id) event["task_id"] = *context.task_id;
-        if (context.request_id) event["request_id"] = *context.request_id;
-        event = sanitize(event, cfg);
-        std::string line;
-        if (cfg.json) line = quoted(event);
-        else {
-            line = event["ts"].get<std::string>() + " [" + event["level"].get<std::string>() + "] [t:" +
-                event["tid"].get<std::string>() + "] [" + textValue(event["component"]) + "]";
-            for (auto it = event.begin(); it != event.end(); ++it) {
-                if (it.key() == "ts" || it.key() == "level" || it.key() == "tid" || it.key() == "component" || it.key() == "msg") continue;
-                line += " " + textValue(it.key()) + "=" + textValue(it.value());
-            }
-            line += " msg=" + quoted(event["msg"]);
-        }
-        line += '\n';
+        const auto line = formatLine(cfg, level, component, message, fields);
         bool fileOk = false;
         if (!cfg.file.empty()) {
+            const char* operation = "open";
             if (!state.file.is_open() || !state.file.good()) state.open();
             // Rotate before exceeding the limit, except a single oversized line
             // is kept intact; it rotates on the next emission.
             bool ready = state.file.good();
-            if (ready && state.bytes && (state.bytes >= cfg.maxBytes || line.size() > cfg.maxBytes - state.bytes))
+            if (ready && state.bytes && (state.bytes >= cfg.maxBytes || line.size() > cfg.maxBytes - state.bytes)) {
+                operation = "rotate";
                 ready = state.rotate();
+            }
             if (ready) {
+                operation = "write";
                 state.file.write(line.data(), static_cast<std::streamsize>(line.size()));
                 state.file.flush();
                 fileOk = state.file.good();
                 if (fileOk) state.bytes += line.size();
             }
+            // Report transitions directly: calling logEvent here would re-lock the mutex.
+            if (!fileOk && !state.fileFailed) {
+                std::cerr << formatLine(cfg, LogLevel::ERROR, "logger", "log file unavailable, using stderr",
+                                        {{"operation", operation}, {"file", cfg.file}});
+            } else if (fileOk && state.fileFailed && cfg.level <= LogLevel::INFO) {
+                std::cerr << formatLine(cfg, LogLevel::INFO, "logger", "log file recovered", {{"file", cfg.file}});
+            }
+            state.fileFailed = !fileOk;
         }
         // Sink failures must not silently discard events, even with LOG_STDERR=0.
         if (cfg.stderrEnabled || !fileOk) {

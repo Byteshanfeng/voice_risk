@@ -6,6 +6,14 @@
 
 namespace vr {
 
+// Own the process-wide callback from startup until all workers have joined.
+struct WhisperLogScope {
+    WhisperLogScope();
+    ~WhisperLogScope();
+    WhisperLogScope(const WhisperLogScope&) = delete;
+    WhisperLogScope& operator=(const WhisperLogScope&) = delete;
+};
+
 struct WhisperConfig {
     std::string modelPath;          // ggml-medium.bin 模型路径
     std::string language{"auto"};

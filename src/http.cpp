@@ -38,6 +38,8 @@ struct RequestTrace {
     std::string id;
     LogClock::time_point start = LogClock::now();
     ScopedLogContext context;
+    // Keep the call ID until the access event, including for rejected submissions.
+    std::optional<ScopedLogContext> call;
     explicit RequestTrace(std::string value) : id(std::move(value)), context(LogContext{{}, {}, id}) {}
 };
 std::unique_ptr<RequestTrace>& activeRequest() {
@@ -201,6 +203,8 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
         auto body = Json::parse(req.body);
         Recording rec;
         rec.call = body.at("call_id").template get<std::string>();
+        if (!rec.call.empty() && rec.call.size() <= 128)
+            activeRequest()->call.emplace(rec.call);
         rec.path = body.value("audio_path", "");
         auto objectKey = body.value("audio_object_key", "");
         validateAudioPath(rec.path);

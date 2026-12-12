@@ -1,5 +1,7 @@
 #include "logger.h"
 #include "http.h"
+#include "recording_asr.h"
+#include "whisper_runner.h"
 #include <httplib.h>
 #include <cstdlib>
 #include <filesystem>
@@ -189,18 +191,72 @@ void rotation(Capture& capture, const fs::path& dir) {
     setenv("LOG_FILE", invalid.c_str(), 1);
     configureLoggerFromEnv();
     LOG_ERROR("rotation", "sink fallback");
-    check(jsonLines(capture.err.str()).size() == 1, "unavailable file sink silently discarded event");
+    LOG_INFO("rotation", "sink fallback again");
+    auto events = jsonLines(capture.err.str());
+    check(events.size() == 3 && events[0]["component"] == "logger" && events[0]["level"] == "ERROR" &&
+          events[0]["operation"] == "open" && events[1]["msg"] == "sink fallback" &&
+          events[2]["msg"] == "sink fallback again", "file outage must report once and keep both events");
+    capture.clear();
+    fs::create_directories(dir / "missing");
+    LOG_INFO("rotation", "back to file");
+    events = jsonLines(capture.err.str());
+    check(events.size() == 1 && events[0]["msg"] == "log file recovered" &&
+          jsonLines(read(invalid)).at(0)["msg"] == "back to file", "file recovery failed");
+    capture.clear();
+    setenv("LOG_BACKUP_COUNT", "1", 1);
+    configureLoggerFromEnv();
+    fs::create_directories(invalid + ".1/blocked");
+    LOG_INFO("rotation", "rotation fallback");
+    events = jsonLines(capture.err.str());
+    check(events.size() == 2 && events[0]["operation"] == "rotate" && events[1]["msg"] == "rotation fallback",
+          "rotation failure did not reach stderr");
     unsetenv("LOG_FILE");
     configureLoggerFromEnv();
+}
+void whisperLogging(Capture& capture, const fs::path& dir) {
+    capture.clear();
+    WhisperLogScope logs;
+    ScopedLogContext call("fixture-call");
+    WhisperConfig cfg;
+    cfg.modelPath = (dir / "missing-fixture-http-secret.bin").string();
+    try { transcribePcm({1.f}, cfg); }
+    catch (const std::runtime_error&) {}
+    auto events = jsonLines(capture.err.str());
+    check(events.size() == 1 && events[0]["component"] == "whisper" && events[0]["level"] == "ERROR" &&
+          events[0]["call_id"] == "fixture-call" && capture.err.str().find("fixture-http-secret") == std::string::npos,
+          "Whisper native logs bypassed filtering, context or redaction");
+}
+void decoderLogging(Capture& capture, const fs::path& dir) {
+    capture.clear();
+    const auto probe = dir / "ffprobe";
+    std::ofstream(probe) << R"(#!/bin/sh
+echo 'fixture-http-secret' >&2
+printf '%150000s' x >&2
+printf '{"streams":[{"channels":2}]}'
+)";
+    fs::permissions(probe, fs::perms::owner_all);
+    const auto original = std::getenv("PATH");
+    const auto path = original ? std::optional<std::string>(original) : std::nullopt;
+    setenv("PATH", dir.c_str(), 1);
+    const auto channels = probeChannelCount(dir / "audio.wav");
+    if (path) setenv("PATH", path->c_str(), 1);
+    else unsetenv("PATH");
+    auto events = jsonLines(capture.err.str());
+    check(channels == 2 && events.size() == 1 && events[0]["component"] == "ffprobe" &&
+          events[0]["truncated"] == true && events[0]["exit_code"] == 0 &&
+          events[0].at("detail").get<std::string>().size() <= 4096 &&
+          capture.err.str().find("fixture-http-secret") == std::string::npos,
+          "decoder diagnostics must be drained separately, bounded and redacted");
 }
 // Exercise the real HTTP parser, routing, exception handler and response writer
 // without requiring a listening socket or a database.
 class MemoryServer : public httplib::Server {
   public:
-    httplib::Response get(const std::string& path, const httplib::Headers& headers = {}) {
-        std::string request = "GET " + path + " HTTP/1.1\r\nHost: localhost\r\n";
+    httplib::Response requestForTest(const std::string& path, const httplib::Headers& headers = {}, const std::string& body = {}) {
+        std::string request = (body.empty() ? "GET " : "POST ") + path + " HTTP/1.1\r\nHost: localhost\r\n";
+        if (!body.empty()) request += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
         for (const auto& [name, value] : headers) request += name + ": " + value + "\r\n";
-        request += "\r\n";
+        request += "\r\n" + body;
         httplib::detail::BufferStream stream;
         stream.write(request.data(), request.size());
         bool closed = false;
@@ -221,6 +277,9 @@ class MemoryServer : public httplib::Server {
         }
         result.body = response.substr(bodyStart + 4);
         return result;
+    }
+    httplib::Response get(const std::string& path, const httplib::Headers& headers = {}) {
+        return requestForTest(path, headers);
     }
 };
 void httpTracing(Capture& capture) {
@@ -264,6 +323,14 @@ void httpTracing(Capture& capture) {
     check(access == 6 && handler == 2 && errors == 1, "incorrect HTTP trace event count");
     for (auto forbidden : {"never-log-query", "fixture-http-secret", "unknown-authorization", "unknown-api-key", "unknown-error-token"})
         check(capture.err.str().find(forbidden) == std::string::npos, "HTTP secret leaked");
+    capture.clear();
+    const auto rejected = server.requestForTest("/api/v1/recordings/ready",
+        {{"X-Request-Id", "trace-submit"}, {"X-API-Key", "fixture-http-secret"}},
+        R"({"call_id":"call-submit","audio_path":"invalid.unsupported"})");
+    events = jsonLines(capture.err.str());
+    check(rejected.status == 400 && events.size() == 1 && events[0]["call_id"] == "call-submit" &&
+          events[0]["request_id"] == "trace-submit" && currentLogContext().call_id == "outer-call",
+          "recording request must correlate the call and request and restore the previous context");
 }
 
 } // namespace
@@ -279,6 +346,8 @@ int main() {
             concurrent(capture);
             redaction(capture);
             rotation(capture, dir);
+            whisperLogging(capture, dir);
+            decoderLogging(capture, dir);
             httpTracing(capture);
             check(capture.out.str().empty(), "logger wrote to stdout");
         }

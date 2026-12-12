@@ -25,7 +25,7 @@ ctest --test-dir build --output-on-failure
 
 ## 结构化日志与可观测性
 
-日志只写入 stderr 和可选日志文件，CLI stdout 的 JSON、15 项核心标签、数据库结构和 HTTP JSON 响应保持原样。通过 `.env` 或进程环境变量配置：
+应用日志写入 stderr 和可选日志文件。CLI 和 worker 仍将业务结果写入 stdout。Docker 的 `json-file` 会同时采集两个流，业务结果可能包含主被叫号码，日志中的通话标识和对象键可能包含录音路径。只分析运行日志时按 `stream=stderr` 筛选。通过 `.env` 或进程环境变量配置以下选项。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -44,7 +44,13 @@ LOG_FORMAT=json LOG_LEVEL=INFO ./build/voice_risk_mvp offline-worker >results.js
 LOG_FILE=/var/log/voice-risk/worker.log LOG_MAX_BYTES=52428800 LOG_BACKUP_COUNT=5 ./build/voice_risk_mvp offline-worker
 ```
 
-日志包含 UTC 毫秒时间、级别、线程 ID、组件，以及当前线程的 `call_id`、`task_id`、`request_id`。`ScopedLogContext` 可嵌套并自动恢复上下文；跨线程交接后显式创建新 scope，任务心跳线程也设置自己的 scope。流水线记录下载、ASR（含段数与缓存命中）、规则、LLM、数据库保存与总耗时；完成日志的 `total_ms` 包含标签队列等待时间。LLM 回退和续租失败产生 WARN；worker 启停及优雅排空产生生命周期日志。
+日志包含 UTC 毫秒时间、级别、线程 ID、组件和当前线程的关联标识。提交录音后，用响应头 `X-Request-Id` 搜索 HTTP 访问日志中的 `request_id`，从该事件取得 `call_id`，再用它查询 worker 的 `task_id`、执行次数 `attempt` 和失败原因。HTTP 请求标识只在请求内有效。请求体解析失败或没有有效长度的通话标识时，访问日志可能只有 `request_id`。
+
+流水线记录下载、ASR（含段数与缓存命中）、LLM、数据库保存与总耗时。单通完成日志的 `total_ms` 包含标签队列等待时间。`batch completed` 记录目录内支持的录音数 `total`、成功数 `succeeded`、失败数 `failed`、未处理数 `unprocessed` 和整批耗时 `total_ms`。
+
+Whisper 和 GGML 的常规诊断在 `LOG_LEVEL=DEBUG` 时可见，警告和错误保留原级别。FFmpeg 和 FFprobe 的诊断按进程合并，`detail` 最多采集前 4096 字节，超出时标记 `truncated=true`。进程退出状态记录在 `exit_code`。
+
+日志文件首次写入失败时，stderr 会收到一条 `component=logger` 的 ERROR，`operation` 区分打开文件（`open`）、轮转（`rotate`）和写入（`write`）。同一故障期间原始事件持续回退到 stderr。恢复写入时会在 INFO 或 DEBUG 级别报告一次 `log file recovered`。
 
 HTTP 响应增加 `X-Request-Id`：长度 1–128、仅含字母、数字、点、下划线或短横线的传入 ID 原样回传，其余情况生成新 ID。访问日志记录 method、path、status、latency_ms 和 remote_addr；延迟统计至响应准备完成。访问日志不包含查询参数、请求/响应正文或认证头。存储日志仅记录去除 URL 用户信息、查询参数和片段后的 host/key，LLM 日志记录模型、状态码、尝试次数、耗时、批量大小及服务端返回的 Token 用量。不要在对象键或关联 ID 中放置凭据。
 

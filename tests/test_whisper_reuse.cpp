@@ -44,6 +44,7 @@ void recordPeak(int n) {
 
 // Implement only the public Whisper calls used by the production runner. Linking
 // fails if the runner falls back to context-owned state accessors or whisper_full.
+void whisper_log_set(ggml_log_callback, void*) {}
 whisper_context_params whisper_context_default_params() { return {}; }
 whisper_full_params whisper_full_default_params(whisper_sampling_strategy strategy) {
     whisper_full_params params{};

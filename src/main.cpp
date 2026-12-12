@@ -1,5 +1,6 @@
 #include "http.h"
 #include "logger.h"
+#include "whisper_runner.h"
 #include "pipeline.h"
 #include "bounded_stage.h"
 #include "env_utils.h"
@@ -128,6 +129,7 @@ int main(int argc, char **argv) {
         thread_local MysqlLibrary mysqlLibrary;
         loadEnvironment();
         configureLoggerFromEnv();
+        WhisperLogScope whisperLogs;
         const std::string mode = argc > 1 ? argv[1] : "";
         const int batchSize = env::boundedInt("DASHSCOPE_BATCH_SIZE", 5, 1, 20);
         struct Lifecycle {
@@ -146,6 +148,7 @@ int main(int argc, char **argv) {
             Recording input{argc > 3 ? argv[3] : "", argv[2], argc > 4 ? argv[4] : "", argc > 5 ? argv[5] : ""};
             std::cout << runRecording(db, input).dump(2) << '\n';
         } else if (mode == "batch" && argc == 3) {
+            const auto started = LogClock::now();
             std::vector<fs::path> files;
             for (const auto &entry : fs::directory_iterator(argv[2]))
                 if (entry.is_regular_file() && supportedAudio(entry.path()))
@@ -155,11 +158,14 @@ int main(int argc, char **argv) {
             std::optional<Store> db;
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
             LabelOutput output(true);
+            size_t attempted = 0;
             auto stage = workers > 1 || batchSize > 1 ? makeLabelStage(workers, batchSize, output) : nullptr;
             for (size_t i = 0; i < files.size(); ++i) {
                 if (stopWorker.load(std::memory_order_relaxed) ||
                     (stage && !stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); }))) break;
                 const auto& file = files[i];
+                ++attempted;
+                ScopedLogContext context(file.stem().string());
                 try {
                     if (!db) db.emplace();
                     Recording rec{"", file.string(), {}, {}};
@@ -176,7 +182,10 @@ int main(int argc, char **argv) {
                 }
             }
             if (stage) { stage->close(); stage->join(); }
-            LOG_INFO_KV("worker", "graceful drain completed", {{"mode", mode}, {"LABEL_WORKERS", workers}});
+            LOG_INFO_KV("worker", "batch completed",
+                        {{"mode", mode}, {"total", files.size()}, {"succeeded", attempted - output.failures()},
+                         {"failed", output.failures()}, {"unprocessed", files.size() - attempted},
+                         {"total_ms", elapsedMs(started)}});
             return output.failed() ? 1 : 0;
         } else if (mode == "relabel" && (argc == 3 || argc == 4)) {
             Store db;
@@ -195,6 +204,7 @@ int main(int argc, char **argv) {
                 if (id.empty() || id.front() == '#') continue;
                 if (!stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); })) break;
                 ++total;
+                ScopedLogContext context(id);
                 try {
                     if (!db) db.emplace();
                     auto t = db->transcript(id);
@@ -279,9 +289,9 @@ int main(int argc, char **argv) {
             if (stage) { stage->close(); stage->join(); }
             LOG_INFO_KV("worker", "graceful drain completed", {{"mode", mode}, {"LABEL_WORKERS", workers}});
         } else {
-            std::cerr << "voice_risk_mvp init-db | run <audio> [call_id [caller_number [callee_number]]]"
+            LOG_ERROR("worker", "voice_risk_mvp init-db | run <audio> [call_id [caller_number [callee_number]]]"
                          " | batch <directory> | relabel <call_id> [transcript_id]"
-                         " | relabel-batch <call_id_file> | offline-once | offline-worker | http\n";
+                         " | relabel-batch <call_id_file> | offline-once | offline-worker | http");
             return 2;
         }
     } catch (const std::exception &e) {

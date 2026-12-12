@@ -1,6 +1,7 @@
 #include "recording_asr.h"
 #include "recording_pcm.h"
 #include "env_utils.h"
+#include "logger.h"
 #include <openssl/evp.h>
 #include <algorithm>
 #include <array>
@@ -37,6 +38,43 @@ RecordingScratch::~RecordingScratch() {
 }
 
 namespace {
+struct AudioPipe {
+    int reader = -1, writer = -1;
+    AudioPipe() {
+        int fds[2];
+#ifdef __linux__
+        if (pipe2(fds, O_CLOEXEC) != 0)
+#else
+        if (pipe(fds) != 0)
+#endif
+            throw std::runtime_error("cannot create audio process pipe");
+        if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) == -1 ||
+            fcntl(fds[1], F_SETFD, FD_CLOEXEC) == -1 ||
+            fcntl(fds[0], F_SETFL, O_NONBLOCK) == -1) {
+            close(fds[0]);
+            close(fds[1]);
+            throw std::runtime_error("cannot configure audio process pipe");
+        }
+        reader = fds[0];
+        writer = fds[1];
+    }
+    AudioPipe(const AudioPipe&) = delete;
+    AudioPipe& operator=(const AudioPipe&) = delete;
+    ~AudioPipe() {
+        close(reader);
+        if (writer >= 0) close(writer);
+    }
+    void closeWriter() {
+        close(writer);
+        writer = -1;
+    }
+    void redirect(int target) const {
+        close(reader);
+        if (dup2(writer, target) == -1 || fcntl(target, F_SETFD, 0) == -1) _exit(126);
+        if (writer != target) close(writer);
+    }
+};
+
 // Only argv is passed to exec; paths and filters never pass through a shell.
 // Both stdout draining and child exit share one deadline (EOF alone is not exit).
 template <class Consume>
@@ -44,37 +82,21 @@ void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
     std::vector<char*> argv;
     for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
     argv.push_back(nullptr);
-    int descriptors[2];
-#ifdef __linux__
-    if (pipe2(descriptors, O_CLOEXEC) != 0)
-#else
-    if (pipe(descriptors) != 0)
-#endif
-        throw std::runtime_error("cannot create audio process pipe");
-    struct Pipe {
-        int read, write;
-        ~Pipe() { if (read >= 0) close(read); if (write >= 0) close(write); }
-    } pipe{descriptors[0], descriptors[1]};
-    if (fcntl(pipe.read, F_SETFD, FD_CLOEXEC) == -1 ||
-        fcntl(pipe.write, F_SETFD, FD_CLOEXEC) == -1 ||
-        fcntl(pipe.read, F_SETFL, O_NONBLOCK) == -1)
-        throw std::runtime_error("cannot configure audio process pipe");
+    AudioPipe output, diagnostics;
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(env::boundedInt("FFMPEG_TIMEOUT_SECONDS", 120, 5, 3600));
     const pid_t pid = fork();
     if (pid < 0) throw std::runtime_error("cannot fork audio process");
     if (pid == 0) {
         setpgid(0, 0);
-        close(pipe.read);
-        if (dup2(pipe.write, STDOUT_FILENO) == -1) _exit(126);
-        if (fcntl(STDOUT_FILENO, F_SETFD, 0) == -1) _exit(126);
-        if (pipe.write != STDOUT_FILENO) close(pipe.write);
+        output.redirect(STDOUT_FILENO);
+        diagnostics.redirect(STDERR_FILENO);
         execvp(argv[0], argv.data());
         _exit(127);
     }
     setpgid(pid, pid);
-    close(pipe.write);
-    pipe.write = -1;
+    output.closeWriter();
+    diagnostics.closeWriter();
     struct Child {
         pid_t pid;
         bool reaped = false, complete = false;
@@ -89,22 +111,33 @@ void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
             }
         }
     } child{pid};
-    bool eof = false;
+    pollfd streams[] = {{output.reader, POLLIN, 0}, {diagnostics.reader, POLLIN, 0}};
+    std::string detail;
+    constexpr size_t maxDetail = 4096;
+    bool truncated = false;
     int status = 0;
     std::array<unsigned char, 64 * 1024> buffer;
-    while (!eof || !child.reaped) {
+    while (streams[0].fd >= 0 || streams[1].fd >= 0 || !child.reaped) {
         if (std::chrono::steady_clock::now() >= deadline)
             throw std::runtime_error(args[0] + " timed out");
-        pollfd fd{eof ? -1 : pipe.read, POLLIN, 0};
-        const int ready = poll(&fd, 1, 25);
-        if (ready < 0 && errno != EINTR)
+        if (poll(streams, 2, 25) < 0) {
+            if (errno == EINTR) continue;
             throw std::runtime_error(args[0] + " poll failed");
-        if (ready > 0 && (fd.revents & (POLLIN | POLLHUP | POLLERR))) {
-            const auto bytes = read(pipe.read, buffer.data(), buffer.size());
-            if (bytes > 0) consume(buffer.data(), static_cast<size_t>(bytes));
-            else if (bytes == 0) eof = true;
-            else if (errno != EAGAIN && errno != EINTR)
-                throw std::runtime_error(args[0] + " read failed");
+        }
+        for (auto& stream : streams) {
+            if (!stream.revents) continue;
+            const auto bytes = read(stream.fd, buffer.data(), buffer.size());
+            if (bytes == 0) stream.fd = -1;
+            else if (bytes < 0) {
+                if (errno != EAGAIN && errno != EINTR) throw std::runtime_error(args[0] + " read failed");
+            } else if (stream.fd == output.reader) {
+                consume(buffer.data(), static_cast<size_t>(bytes));
+            } else {
+                // Drain even after the cap so a noisy decoder cannot block PCM output.
+                const auto keep = std::min(static_cast<size_t>(bytes), maxDetail - detail.size());
+                detail.append(reinterpret_cast<const char*>(buffer.data()), keep);
+                truncated |= keep < static_cast<size_t>(bytes);
+            }
         }
         if (!child.reaped) {
             const auto result = waitpid(pid, &status, WNOHANG);
@@ -114,7 +147,12 @@ void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
         }
     }
     child.complete = true;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    const bool failed = !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+    if (!detail.empty() || failed)
+        logEvent(failed ? LogLevel::ERROR : LogLevel::WARN, args[0], "audio process diagnostic",
+                 {{"detail", detail}, {"truncated", truncated},
+                  {"exit_code", WIFEXITED(status) ? WEXITSTATUS(status) : -1}});
+    if (failed)
         throw std::runtime_error(args[0] + " failed");
 }
 } // namespace

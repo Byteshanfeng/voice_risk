@@ -227,7 +227,8 @@ PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task
     if (!supportedAudio(audio))
         throw std::invalid_argument("unsupported recording extension");
     int64_t downloadMs = 0, asrMs = 0;
-    LOG_INFO_KV("pipeline", "recording preparation started", {{"stage", "prepare"}});
+    LOG_INFO_KV("pipeline", "recording preparation started",
+                {{"stage", "prepare"}, {"attempt", task ? task->attempt : 1}});
     RecordingScratch scratch;
     const bool remote = isObjectUri(rec.path);
     std::error_code localEc;
@@ -374,6 +375,8 @@ TaskHeartbeat::TaskHeartbeat(Task task) : impl_(std::make_unique<Impl>(std::move
 TaskHeartbeat::~TaskHeartbeat() = default;
 
 void failTask(Store &store, const Task &task, const std::string &message) {
+    ScopedLogContext context(task.recording.call, std::to_string(task.id));
+    LOG_ERROR_KV("pipeline", "task attempt failed", {{"attempt", task.attempt}, {"error", message}});
     try {
         store.fail(task, message);
     } catch (const std::exception &first) {
