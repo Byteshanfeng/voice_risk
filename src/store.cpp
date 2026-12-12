@@ -55,7 +55,7 @@ struct Transaction {
 
 std::string ownership(const Task &t) {
     return "id=" + std::to_string(t.id) + " AND status='leased' AND attempts=" + std::to_string(t.attempt) +
-           " AND leased_until > NOW(3)";
+           " AND leased_until > NOW()";
 }
 
 bool isValidUtf8(std::string_view s, size_t &codepoints) {
@@ -171,8 +171,8 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         // Upgrade databases created before audit columns and row IDs were introduced.
         for (const auto* table : {"offline_tasks", "call_transcripts", "call_labels"}) {
             const char* updatedAtDef = (std::string_view(table) == "offline_tasks")
-                ? "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)"
-                : "TIMESTAMP(3) NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(3)";
+                ? "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+                : "TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP";
             for (const auto& [column, definition] : {
                      std::pair{"created_by", "VARCHAR(64) NULL DEFAULT NULL"},
                      std::pair{"updated_at", updatedAtDef},
@@ -259,11 +259,11 @@ bool Store::enqueue(Recording rec) {
 
 std::optional<Task> Store::claim() {
     execute("UPDATE offline_tasks SET status='failed',error_message='final lease expired',leased_until=NULL,"
-            "completed_at=NOW(3),updated_by='voice_risk_mvp' WHERE status='leased' AND leased_until<=NOW(3) AND attempts>=3");
+            "completed_at=NOW(),updated_by='voice_risk_mvp' WHERE status='leased' AND leased_until<=NOW() AND attempts>=3");
     Transaction tx(db.get());
     auto found = rows("SELECT id,call_id,audio_path,caller_number,callee_number,call_time_epoch,attempts "
-                      "FROM offline_tasks WHERE (status='pending' AND available_at<=NOW(3)) OR "
-                      "(status='leased' AND leased_until<=NOW(3) AND attempts<3) ORDER BY available_at,id "
+                      "FROM offline_tasks WHERE (status='pending' AND available_at<=NOW()) OR "
+                      "(status='leased' AND leased_until<=NOW() AND attempts<3) ORDER BY available_at,id "
                       "LIMIT 1 FOR UPDATE SKIP LOCKED");
     if (found.empty()) {
         tx.commit();
@@ -275,7 +275,7 @@ std::optional<Task> Store::claim() {
            static_cast<unsigned>(std::stoul(r[6]) + 1)};
     const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
     execute("UPDATE offline_tasks SET status='leased', attempts=attempts+1, error_message=NULL,"
-            "leased_until=NOW(3)+INTERVAL " + std::to_string(leaseSec) +
+            "leased_until=NOW()+INTERVAL " + std::to_string(leaseSec) +
             " SECOND,updated_by='voice_risk_mvp' WHERE id=" + std::to_string(t.id));
     tx.commit();
     return t;
@@ -283,13 +283,13 @@ std::optional<Task> Store::claim() {
 
 bool Store::renew(const Task &task) {
     const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
-    execute("UPDATE offline_tasks SET leased_until=NOW(3)+INTERVAL " + std::to_string(leaseSec) +
+    execute("UPDATE offline_tasks SET leased_until=NOW()+INTERVAL " + std::to_string(leaseSec) +
             " SECOND,updated_by='voice_risk_mvp' WHERE " + ownership(task));
     return mysql_affected_rows(db.get()) == 1;
 }
 void Store::fail(const Task &task, const std::string &error) {
     execute("UPDATE offline_tasks SET status=IF(attempts>=3,'failed','pending'),leased_until=NULL,"
-            "completed_at=IF(attempts>=3,NOW(3),NULL),available_at=NOW(3)+INTERVAL 5 SECOND,error_message=" +
+            "completed_at=IF(attempts>=3,NOW(),NULL),available_at=NOW()+INTERVAL 5 SECOND,error_message=" +
             literal(error) + ",updated_by='voice_risk_mvp' WHERE " + ownership(task));
 }
 
@@ -358,7 +358,7 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
         try {
             Transaction tx(db.get());
             if (task) {
-                execute("UPDATE offline_tasks SET status='succeeded',leased_until=NULL,completed_at=NOW(3),"
+                execute("UPDATE offline_tasks SET status='succeeded',leased_until=NULL,completed_at=NOW(),"
                         "error_message=NULL,updated_by='voice_risk_mvp' WHERE " +
                         ownership(*task));
                 if (mysql_affected_rows(db.get()) != 1)
