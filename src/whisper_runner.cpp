@@ -19,6 +19,25 @@
 
 namespace vr {
 
+WhisperLogScope::WhisperLogScope() {
+    whisper_log_set([](ggml_log_level level, const char* text, void*) noexcept {
+        if (!text || level == GGML_LOG_LEVEL_NONE) return;
+        // Model metadata and per-segment diagnostics are verbose even at native INFO.
+        auto severity = level == GGML_LOG_LEVEL_ERROR ? LogLevel::ERROR :
+                        level == GGML_LOG_LEVEL_WARN ? LogLevel::WARN : LogLevel::DEBUG;
+        if (!logEnabled(severity)) return;
+        std::string_view message(text);
+        while (!message.empty() && (message.back() == '\r' || message.back() == '\n'))
+            message.remove_suffix(1);
+        if (!message.empty()) logEvent(severity, "whisper", message);
+    }, nullptr);
+}
+
+WhisperLogScope::~WhisperLogScope() {
+    // Cached backends can emit diagnostics after the logger and TLS have gone away.
+    whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+}
+
 WhisperConfig whisperConfigFromEnv() {
     WhisperConfig cfg;
     cfg.modelPath = env::envOrDef("WHISPER_MODEL_PATH", "third_party/whisper.cpp/ggml-medium.bin");
@@ -31,10 +50,8 @@ WhisperConfig whisperConfigFromEnv() {
     // 相比 beam_search(5)/best_of(5)，延迟降低约 5 倍，精度损失可忽略。
     cfg.beamSize = env::boundedInt("WHISPER_BEAM_SIZE", 1, 1, 16);
     cfg.bestOf = env::boundedInt("WHISPER_BEST_OF", 1, 1, 16);
-    cfg.initialPrompt = env::envOrDef(
-        "WHISPER_INITIAL_PROMPT",
-        "Taglish and English phone call in the Philippines. GCash, Maya, PayMaya, 7-Eleven, ShopeePay, BPI, QRPh, "
-        "BingoPlus, JiliGG, ArenaPlus, MoCA MoCA, Skyro, Atome, JuanHand, Billease, Tala, Cashalo.");
+    // 默认留空以避免 Whisper 在静音/噪声段将 initial_prompt 中的品牌词产生幻觉输出。
+    cfg.initialPrompt = env::envOrDef("WHISPER_INITIAL_PROMPT", "");
     try {
         cfg.wordTimestamps = std::stoi(env::envOrDef("WHISPER_WORD_TIMESTAMPS", "1")) != 0;
     } catch (...) {

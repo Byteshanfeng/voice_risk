@@ -273,15 +273,18 @@ std::optional<Task> Store::claim() {
     Task t{{r[1], r[2], r[3], r[4], std::stoll(r[5])},
            std::stoull(r[0]),
            static_cast<unsigned>(std::stoul(r[6]) + 1)};
+    const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
     execute("UPDATE offline_tasks SET status='leased', attempts=attempts+1, error_message=NULL,"
-            "leased_until=NOW(3)+INTERVAL 5 MINUTE,updated_by='voice_risk_mvp' WHERE id=" +
-            std::to_string(t.id));
+            "leased_until=NOW(3)+INTERVAL " + std::to_string(leaseSec) +
+            " SECOND,updated_by='voice_risk_mvp' WHERE id=" + std::to_string(t.id));
     tx.commit();
     return t;
 }
 
 bool Store::renew(const Task &task) {
-    execute("UPDATE offline_tasks SET leased_until=NOW(3)+INTERVAL 5 MINUTE,updated_by='voice_risk_mvp' WHERE " + ownership(task));
+    const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
+    execute("UPDATE offline_tasks SET leased_until=NOW(3)+INTERVAL " + std::to_string(leaseSec) +
+            " SECOND,updated_by='voice_risk_mvp' WHERE " + ownership(task));
     return mysql_affected_rows(db.get()) == 1;
 }
 void Store::fail(const Task &task, const std::string &error) {

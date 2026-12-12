@@ -13,7 +13,7 @@ x-app: &app
 
 x-logging: &logging-env
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
-  LOG_FORMAT: ${LOG_FORMAT:-text}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
   LOG_FILE: ${LOG_FILE:-}
   LOG_MAX_BYTES: ${LOG_MAX_BYTES:-52428800}
   LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
@@ -96,7 +96,7 @@ services:
   worker:
     <<: *app
     mem_limit: 8g
-    stop_grace_period: 5m
+    stop_grace_period: 10m
     restart: unless-stopped
     cap_drop:
       - ALL
@@ -106,6 +106,7 @@ services:
     env_file: .env
     environment:
       <<: [*db-connection, *logging-env]
+      OFFLINE_LEASE_SECONDS: ${OFFLINE_LEASE_SECONDS:-600}
       WHISPER_MODEL_PATH: /models/ggml-medium.bin
       WHISPER_USE_GPU: "0"
       VAD_MODEL_PATH: /app/third_party/whisper.cpp/models/for-tests-silero-v5.1.2-ggml.bin
