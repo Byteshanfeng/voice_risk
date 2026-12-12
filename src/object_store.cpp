@@ -369,6 +369,17 @@ struct TransferLog {
         } catch (...) {}
     }
 };
+// Reuse one CURL handle per thread to preserve DNS/TCP/TLS Keep-Alive connections to OSS/S3.
+CURL* threadLocalS3Curl() {
+    struct Guard {
+        CURL* handle = curl_easy_init();
+        ~Guard() { if (handle) curl_easy_cleanup(handle); }
+    };
+    thread_local Guard guard;
+    if (!guard.handle) guard.handle = curl_easy_init();
+    if (guard.handle) curl_easy_reset(guard.handle);
+    return guard.handle;
+}
 } // namespace
 
 bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
@@ -426,7 +437,7 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
         if (attempt > 0)
             std::this_thread::sleep_for(std::chrono::milliseconds(150 * attempt));
         auto sh = signS3Request(cfg, "GET", target, payloadHash);
-        std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
+        CURL* curl = threadLocalS3Curl();
         if (!curl)
             return false;
         std::ofstream output(tempPath, std::ios::binary | std::ios::trunc);
@@ -440,10 +451,10 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
             bool exceeded = false;
         } sink{output, maxDownloadBytes};
 
-        curl_easy_setopt(curl.get(), CURLOPT_URL, target.url.c_str());
-        curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
+        curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers.get());
         curl_easy_setopt(
-            curl.get(), CURLOPT_WRITEFUNCTION,
+            curl, CURLOPT_WRITEFUNCTION,
             +[](char* ptr, size_t size, size_t nmemb, void* userdata) -> size_t {
                 if (size != 0 && nmemb > SIZE_MAX / size)
                     return 0;
@@ -457,14 +468,14 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
                 sink.written += static_cast<curl_off_t>(bytes);
                 return sink.stream.good() ? bytes : 0;
             });
-        curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &sink);
-        curl_easy_setopt(curl.get(), CURLOPT_MAXFILESIZE_LARGE, maxDownloadBytes);
-        applyCommonCurlOpts(curl.get(), cfg, caBundle);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
+        curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, maxDownloadBytes);
+        applyCommonCurlOpts(curl, cfg, caBundle);
 
-        rc = curl_easy_perform(curl.get());
+        rc = curl_easy_perform(curl);
         code = 0;
-        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &code);
-        curl_easy_getinfo(curl.get(), CURLINFO_SIZE_DOWNLOAD_T, &transfer.bytes);
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+        curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &transfer.bytes);
         output.close();
         if (!output.good()) {
             LOG_WARN("object_store", "downloadAudio: output write/flush failed");
@@ -531,13 +542,14 @@ bool uploadObject(const std::string& objectKey, const std::string& localPath) {
         std::ifstream input(localPath, std::ios::binary);
         if (!input)
             return false;
-        CURL* curl = curl_easy_init();
+        CURL* curl = threadLocalS3Curl();
         if (!curl)
             return false;
         const auto sh = signS3Request(cfg, "PUT", target, payloadHash);
-        auto* headers = requestHeaders(target, sh);
+        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers(requestHeaders(target, sh),
+                                                                            curl_slist_free_all);
         curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers.get());
         curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
         curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(fileBytes));
         curl_easy_setopt(curl, CURLOPT_READFUNCTION,
@@ -557,8 +569,6 @@ bool uploadObject(const std::string& objectKey, const std::string& localPath) {
         rc = curl_easy_perform(curl);
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
         curl_easy_getinfo(curl, CURLINFO_SIZE_UPLOAD_T, &transfer.bytes);
-        curl_slist_free_all(headers);
-        curl_easy_cleanup(curl);
         if (rc == CURLE_OK && code != 429 && code < 500)
             break;
     }

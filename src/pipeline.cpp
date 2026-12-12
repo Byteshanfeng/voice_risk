@@ -356,16 +356,21 @@ struct TaskHeartbeat::Impl {
               ScopedLogContext context(task.recording.call, std::to_string(task.id));
               const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
               const auto renewInterval = std::chrono::seconds(std::clamp(leaseSec / 3, 10, 60));
+              std::optional<Store> db;
               std::unique_lock lock(mutex);
               while (!stop.stop_requested()) {
                   timer.wait_for(lock, stop, renewInterval, [] { return false; });
                   if (stop.stop_requested())
                       break;
                   try {
-                      if (!Store().renew(task)) {
+                      if (!db) db.emplace();
+                      if (!db->renew(task)) {
                           LOG_WARN("pipeline", "lease renewal failed: task ownership lost");
                           break;
                       }
+                  } catch (const SqlError &e) {
+                      db.reset();
+                      LOG_WARN("pipeline", std::string("lease renewal: ") + e.what());
                   } catch (const std::exception &e) {
                       LOG_WARN("pipeline", std::string("lease renewal: ") + e.what());
                   }

@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <fstream>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -204,7 +206,33 @@ std::vector<std::vector<float>> detail::decodeRecordingPcm(const fs::path& audio
     return channelsPcm;
 }
 
+static int tryReadWavChannelCount(const fs::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    unsigned char hdr[12];
+    if (!in.read(reinterpret_cast<char*>(hdr), sizeof(hdr))) return 0;
+    if (std::memcmp(hdr, "RIFF", 4) != 0 || std::memcmp(hdr + 8, "WAVE", 4) != 0) return 0;
+    for (int chunks = 0; chunks < 32; ++chunks) {
+        unsigned char ch[8];
+        if (!in.read(reinterpret_cast<char*>(ch), sizeof(ch))) break;
+        const uint32_t size = uint32_t(ch[4]) | (uint32_t(ch[5]) << 8) | (uint32_t(ch[6]) << 16) | (uint32_t(ch[7]) << 24);
+        if (std::memcmp(ch, "fmt ", 4) == 0 && size >= 4) {
+            unsigned char fmt[4];
+            if (!in.read(reinterpret_cast<char*>(fmt), sizeof(fmt))) break;
+            const int channels = int(uint16_t(fmt[2]) | (uint16_t(fmt[3]) << 8));
+            if (channels >= 1 && channels <= 64) return channels;
+            break;
+        }
+        const uint64_t skip = uint64_t(size) + (size & 1U);
+        in.seekg(static_cast<std::streamoff>(skip), std::ios::cur);
+        if (!in) break;
+    }
+    return 0;
+}
+
 int probeChannelCount(const fs::path &path) {
+    if (const int wavChannels = tryReadWavChannelCount(path); wavChannels > 0)
+        return wavChannels;
     const std::vector<std::string> args = {"ffprobe", "-v", "error", "-protocol_whitelist", "file",
         "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "json",
         fs::absolute(path).string()};
@@ -266,14 +294,39 @@ Json transcribeRecordingAudio(const fs::path &audio, const fs::path &temp, int c
     (void)temp; // Kept for compatibility; PCM no longer needs a temporary WAV.
     auto channelsPcm = detail::decodeRecordingPcm(audio, count);
     int64_t decodedDurationMs = 0;
-    std::vector<Segment> segments;
-    std::string language = "tl-PH";
+    std::vector<int> activeChannels;
     for (int i = 0; i < count; ++i) {
         const auto& pcm = channelsPcm[i];
         decodedDurationMs = std::max(decodedDurationMs, static_cast<int64_t>((pcm.size() + 8) / 16));
         if (count > 1 && std::count_if(pcm.begin(), pcm.end(), [](float v) { return v != 0.f; }) < 160)
             continue;
-        auto result = transcribePcm(pcm, cfg);
+        activeChannels.push_back(i);
+    }
+    std::vector<WhisperResult> channelResults(activeChannels.size());
+    const bool parallelChannels = activeChannels.size() > 1 && env::envFlag("WHISPER_PARALLEL_CHANNELS", true);
+    if (parallelChannels) {
+        const auto parentCtx = currentLogContext();
+        std::vector<std::future<WhisperResult>> futures;
+        futures.reserve(activeChannels.size() - 1);
+        for (size_t idx = 1; idx < activeChannels.size(); ++idx) {
+            const int ch = activeChannels[idx];
+            futures.push_back(std::async(std::launch::async, [&, ch, parentCtx] {
+                ScopedLogContext scoped(parentCtx);
+                return transcribePcm(channelsPcm[ch], cfg);
+            }));
+        }
+        channelResults[0] = transcribePcm(channelsPcm[activeChannels[0]], cfg);
+        for (size_t idx = 1; idx < activeChannels.size(); ++idx)
+            channelResults[idx] = futures[idx - 1].get();
+    } else {
+        for (size_t idx = 0; idx < activeChannels.size(); ++idx)
+            channelResults[idx] = transcribePcm(channelsPcm[activeChannels[idx]], cfg);
+    }
+    std::vector<Segment> segments;
+    std::string language = "tl-PH";
+    for (size_t idx = 0; idx < activeChannels.size(); ++idx) {
+        const int i = activeChannels[idx];
+        const auto& result = channelResults[idx];
         if (!result.detected_language.empty())
             language = result.detected_language;
         for (const auto &item : result.segments) {
