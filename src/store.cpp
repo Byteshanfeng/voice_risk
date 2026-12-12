@@ -274,13 +274,14 @@ void Store::saveTranscript(const Transcript &t, const std::string &model) {
 
 Json Store::saveLabels(const std::string &call, const Transcript &t, Json predictions, const Task *task) {
     auto caller = normalizePhPhoneNumber(t.caller), callee = normalizePhPhoneNumber(t.callee);
-    Json label = {{"call_id", call},
-                  {"transcript_id", t.id},
-                  {"caller_number", caller},
-                  {"callee_number", callee},
-                  {"customer_type", predictions.at("customer_type")},
-                  {"customer_type_confidence", predictions.at("customer_type_confidence")},
-                  {"user_type", predictions.at("user_type")}};
+    Json resultData = {{"callee_number", callee},
+                       {"customer_type", predictions.at("customer_type")},
+                       {"customer_type_confidence", predictions.at("customer_type_confidence")},
+                       {"user_type", predictions.at("user_type")}};
+    Json label = resultData;
+    label["call_id"] = call;
+    label["transcript_id"] = t.id;
+    label["caller_number"] = caller;
 
     Json matchedGroups = Json::array();
     Json matchedKeywords = Json::array();
@@ -335,7 +336,7 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                     "call_labels(call_id,result_version,caller_number,callee_number,transcript_id" +
                     columns + ",result_data,created_by) VALUES(" + literal(call) + "," + label["result_version"].dump() +
                     "," + literal(caller) + "," + literal(callee) + "," + literal(t.id) +
-                    values + "," + literal(label.dump()) + ",'voice_risk_mvp')");
+                    values + "," + literal(resultData.dump()) + ",'voice_risk_mvp')");
             tx.commit();
             return label;
         } catch (const SqlError &e) {
@@ -347,7 +348,8 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
 
 Json Store::calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
                   unsigned offset, const std::string &customerType, const std::string &classificationStatus) {
-    std::string sql = "SELECT l.result_data,t.transcript_data FROM call_labels l JOIN call_transcripts t "
+    std::string sql = "SELECT l.call_id,l.result_version,l.caller_number,l.transcript_id,l.result_data,t.transcript_data "
+                      "FROM call_labels l JOIN call_transcripts t "
                       "USING(call_id,transcript_id) WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE "
                       "n.call_id=l.call_id AND n.result_version>l.result_version)";
     if (!caller.empty())
@@ -363,8 +365,12 @@ Json Store::calls(const std::string &caller, const std::string &callee, const st
     auto result = Json::array();
     for (const auto &row : rows(sql + " ORDER BY l.created_at DESC,l.call_id LIMIT " + std::to_string(limit) +
                                 " OFFSET " + std::to_string(offset))) {
-        auto label = Json::parse(row[0]);
-        label["transcript_data"] = Json::parse(row[1]);
+        auto label = Json::parse(row[4]);
+        label["call_id"] = row[0];
+        label["result_version"] = std::stoull(row[1]);
+        label["caller_number"] = row[2];
+        label["transcript_id"] = row[3];
+        label["transcript_data"] = Json::parse(row[5]);
         result.push_back(std::move(label));
     }
     return result;

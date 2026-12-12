@@ -577,11 +577,16 @@ void integration() {
           "customer_type and classification_status filter works");
     check(store.calls("", "", f.call, 100, 0, "gaming", "").empty(), "mismatched customer_type filter empty");
 
-    // Verify new direct columns in MySQL
+    // Verify new direct columns and trimmed result_data in MySQL
     const std::string sql =
         "SELECT customer_type='lending' AND is_lending_user=1 AND is_gaming_user=0 "
         "AND classification_status='lending_only' AND JSON_CONTAINS(matched_groups, '\"L01\"') "
         "AND JSON_CONTAINS(matched_groups, '\"L04\"') AND JSON_CONTAINS(matched_keywords, '\"GCash\"') "
+        "AND JSON_CONTAINS_PATH(result_data, 'one', '$.callee_number') "
+        "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.call_id') "
+        "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.transcript_id') "
+        "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.result_version') "
+        "AND NOT JSON_CONTAINS_PATH(result_data, 'one', '$.caller_number') "
         "FROM call_labels WHERE call_id='" + f.call + "' AND result_version=1";
     check(mysql_query(f.db.get(), sql.c_str()) == 0, mysql_error(f.db.get()));
     std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> r(mysql_store_result(f.db.get()), mysql_free_result);
