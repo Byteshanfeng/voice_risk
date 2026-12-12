@@ -7,8 +7,8 @@
       "t": "lending",
       "c": 0.96,
       "h": [
-        {"g": "L01", "k": ["逾期", "账单", "到期", "还款"], "e": ["overdue bill niyo na 1,500 due date ngayon", "magbabayad ako bukas sa GCash"]},
-        {"g": "L03", "k": ["到期"], "e": ["due date ngayon"]},
+        {"g": "L01", "k": ["overdue", "bill", "due_date", "repayment"], "e": ["overdue bill niyo na 1,500 due date ngayon", "magbabayad ako bukas sa GCash"]},
+        {"g": "L03", "k": ["due_date"], "e": ["due date ngayon"]},
         {"g": "L04", "k": ["GCash"], "e": ["magbabayad ako bukas sa GCash"]}
       ]
     }
@@ -21,8 +21,8 @@
       "t": "gaming",
       "c": 0.95,
       "h": [
-        {"g": "G01", "k": ["在线赌场", "玩家账户", "用户名"], "e": ["online casino VIP team", "player account", "gamit username ko"]},
-        {"g": "G02", "k": ["玩得还顺不顺利", "免费试玩", "返现", "升级代理", "充值"], "e": ["Kumusta ang laro", "free spins at cashback sa agent upgrade", "mag-cash in ako"]}
+        {"g": "G01", "k": ["online_casino", "player_account", "username"], "e": ["online casino VIP team", "player account", "gamit username ko"]},
+        {"g": "G02", "k": ["play_experience_check", "free_play", "cashback", "upgrade_agent", "deposit"], "e": ["Kumusta ang laro", "free spins at cashback sa agent upgrade", "mag-cash in ako"]}
       ]
     }
   },
@@ -35,8 +35,8 @@
       "c": 0.93,
       "h": [
         {"g": "L04", "k": ["GCash"], "e": ["GCash cash in and cash out", "withdraw via GCash"]},
-        {"g": "G01", "k": ["玩家", "在线赌场"], "e": ["Hi player, our online casino"]},
-        {"g": "G02", "k": ["充值", "提现"], "e": ["GCash cash in and cash out", "withdraw via GCash"]}
+        {"g": "G01", "k": ["player", "online_casino"], "e": ["Hi player, our online casino"]},
+        {"g": "G02", "k": ["deposit", "withdraw"], "e": ["GCash cash in and cash out", "withdraw via GCash"]}
       ]
     }
   },

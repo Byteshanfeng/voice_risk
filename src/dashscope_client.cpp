@@ -12,6 +12,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <list>
 #include <memory>
@@ -41,6 +42,8 @@ static size_t curlWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) 
     buf->append(ptr, size * nmemb);
     return size * nmemb;
 }
+
+struct EndpointUnavailable : std::runtime_error { using std::runtime_error::runtime_error; };
 
 struct RetryableLlmRequest : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -123,6 +126,8 @@ static std::string httpPost(const std::string& url, const std::string& body, con
         auto error = "HTTP " + std::to_string(httpCode) + " from LLM endpoint";
         if (httpCode == 429 || (httpCode >= 500 && httpCode < 600))
             throw RetryableLlmRequest(error);
+        if (httpCode == 401 || httpCode == 403 || httpCode == 404)
+            throw EndpointUnavailable(error);
         throw std::runtime_error(error + " (non-retryable)");
     }
     if (res != CURLE_OK) {
@@ -251,12 +256,12 @@ struct GroupMeta {
 };
 
 static constexpr std::array<GroupMeta, 6> kGroupCatalog = {{
-    {"L01", "还款、账务与费用", true},
-    {"L02", "信用与催收后果", true},
-    {"L03", "借款产品与额度", true},
-    {"L04", "支付渠道与支付方式", true},
-    {"G01", "游戏平台与账户", false},
-    {"G02", "资金、优惠与代理运营", false},
+    {"L01", "repayment_billing_fees", true},
+    {"L02", "credit_collection_consequences", true},
+    {"L03", "loan_products_limits", true},
+    {"L04", "payment_channels", true},
+    {"G01", "gaming_platform_account", false},
+    {"G02", "gaming_funds_promos_agent", false},
 }};
 
 nlohmann::json unavailableLabels(const std::string& reason) {
@@ -339,12 +344,12 @@ namespace {
 
 std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& rawKw) {
     static const std::unordered_map<std::string, std::set<std::string>> kCanonical = {
-        {"L01", {"还款", "结清", "逾期", "到期", "账单", "欠款", "罚金", "滞纳金", "利息"}},
-        {"L02", {"以后借不到", "信用记录", "信用评分", "催收函", "转法务", "向征信机构报送"}},
-        {"L03", {"贷款", "借款", "额度", "提额", "提款", "免息券", "零利息", "到期"}},
-        {"L04", {"GCash", "Maya", "PayMaya", "7-Eleven", "ShopeePay", "BPI", "二维码"}},
-        {"G01", {"在线赌场", "玩家", "玩家账户", "用户名"}},
-        {"G02", {"充值", "提现", "返现", "免费试玩", "升级代理", "玩得还顺不顺利"}},
+        {"L01", {"repayment", "settlement", "overdue", "due_date", "bill", "debt", "penalty", "late_fee", "interest"}},
+        {"L02", {"cannot_borrow_again", "credit_record", "credit_score", "collection_letter", "legal_referral", "credit_bureau_report"}},
+        {"L03", {"loan", "borrow", "credit_limit", "limit_increase", "drawdown", "interest_free_coupon", "zero_interest", "due_date"}},
+        {"L04", {"GCash", "Maya", "PayMaya", "7-Eleven", "ShopeePay", "BPI", "qr_code"}},
+        {"G01", {"online_casino", "player", "player_account", "username"}},
+        {"G02", {"deposit", "withdraw", "cashback", "free_play", "upgrade_agent", "play_experience_check"}},
     };
     auto cit = kCanonical.find(gid);
     if (cit == kCanonical.end()) return "";
@@ -364,34 +369,36 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
 
     static const std::unordered_map<std::string, std::unordered_map<std::string, std::string>> kAliases = {
         {"L01", {
-            {"repay", "还款"}, {"repayment", "还款"}, {"payment", "还款"}, {"pay", "还款"},
-            {"bayad", "还款"}, {"magbayad", "还款"}, {"pagbabayad", "还款"},
-            {"settle", "结清"}, {"settlement", "结清"}, {"fully paid", "结清"},
-            {"overdue", "逾期"}, {"past due", "逾期"},
-            {"due date", "到期"}, {"due", "到期"}, {"judate", "到期"},
-            {"bill", "账单"}, {"billing", "账单"}, {"statement", "账单"},
-            {"balance", "欠款"}, {"balanse", "欠款"}, {"debt", "欠款"}, {"utang", "欠款"},
-            {"penalty", "罚金"}, {"multa", "罚金"},
-            {"late fee", "滞纳金"}, {"interest", "利息"}, {"interes", "利息"},
+            {"还款", "repayment"}, {"repay", "repayment"}, {"payment", "repayment"}, {"pay", "repayment"},
+            {"bayad", "repayment"}, {"magbayad", "repayment"}, {"pagbabayad", "repayment"},
+            {"结清", "settlement"}, {"settle", "settlement"}, {"fully paid", "settlement"},
+            {"逾期", "overdue"}, {"past due", "overdue"},
+            {"到期", "due_date"}, {"due date", "due_date"}, {"due", "due_date"}, {"judate", "due_date"},
+            {"账单", "bill"}, {"billing", "bill"}, {"statement", "bill"},
+            {"欠款", "debt"}, {"balance", "debt"}, {"balanse", "debt"}, {"utang", "debt"},
+            {"罚金", "penalty"}, {"multa", "penalty"},
+            {"滞纳金", "late_fee"}, {"late fee", "late_fee"},
+            {"利息", "interest"}, {"interes", "interest"},
         }},
         {"L02", {
-            {"cannot borrow again", "以后借不到"},
-            {"credit record", "信用记录"}, {"credit history", "信用记录"},
-            {"credit score", "信用评分"},
-            {"collection letter", "催收函"}, {"demand letter", "催收函"}, {"notice", "催收函"},
-            {"legal", "转法务"}, {"legal action", "转法务"}, {"legal dept", "转法务"},
-            {"cic", "向征信机构报送"}, {"credit bureau", "向征信机构报送"},
+            {"以后借不到", "cannot_borrow_again"}, {"cannot borrow again", "cannot_borrow_again"}, {"blacklist", "cannot_borrow_again"},
+            {"信用记录", "credit_record"}, {"credit record", "credit_record"}, {"credit history", "credit_record"},
+            {"信用评分", "credit_score"}, {"credit score", "credit_score"},
+            {"催收函", "collection_letter"}, {"collection letter", "collection_letter"}, {"demand letter", "collection_letter"}, {"notice", "collection_letter"},
+            {"转法务", "legal_referral"}, {"legal", "legal_referral"}, {"legal action", "legal_referral"}, {"legal dept", "legal_referral"},
+            {"向征信机构报送", "credit_bureau_report"}, {"cic", "credit_bureau_report"}, {"credit bureau", "credit_bureau_report"},
         }},
         {"L03", {
-            {"loan", "贷款"}, {"lending", "贷款"}, {"cash loan", "贷款"}, {"paylater", "贷款"},
-            {"pautang", "贷款"}, {"financing", "贷款"}, {"skyro", "贷款"}, {"atome", "贷款"},
-            {"mocamoca", "贷款"}, {"moca moca", "贷款"}, {"mocha mocha", "贷款"}, {"juanhand", "贷款"},
-            {"borrow", "借款"}, {"mangutang", "借款"},
-            {"credit limit", "额度"}, {"limit", "额度"},
-            {"limit increase", "提额"}, {"credit limit increase", "提额"},
-            {"drawdown", "提款"}, {"disbursement", "提款"}, {"release", "提款"},
-            {"interest-free coupon", "免息券"}, {"zero interest", "零利息"},
-            {"due date", "到期"}, {"due", "到期"},
+            {"贷款", "loan"}, {"lending", "loan"}, {"cash loan", "loan"}, {"paylater", "loan"},
+            {"pautang", "loan"}, {"financing", "loan"}, {"skyro", "loan"}, {"atome", "loan"},
+            {"mocamoca", "loan"}, {"moca moca", "loan"}, {"mocha mocha", "loan"}, {"juanhand", "loan"},
+            {"借款", "borrow"}, {"mangutang", "borrow"},
+            {"额度", "credit_limit"}, {"credit limit", "credit_limit"}, {"limit", "credit_limit"},
+            {"提额", "limit_increase"}, {"limit increase", "limit_increase"}, {"credit limit increase", "limit_increase"},
+            {"提款", "drawdown"}, {"disbursement", "drawdown"}, {"release", "drawdown"},
+            {"免息券", "interest_free_coupon"}, {"interest-free coupon", "interest_free_coupon"},
+            {"零利息", "zero_interest"}, {"zero interest", "zero_interest"},
+            {"到期", "due_date"}, {"due date", "due_date"}, {"due", "due_date"},
         }},
         {"L04", {
             {"gcash", "GCash"}, {"g-cash", "GCash"},
@@ -399,22 +406,24 @@ std::string canonicalizeGroupKeyword(const std::string& gid, const std::string& 
             {"paymaya", "PayMaya"},
             {"7-eleven", "7-Eleven"}, {"seven eleven", "7-Eleven"}, {"7 eleven", "7-Eleven"},
             {"shopeepay", "ShopeePay"}, {"bpi", "BPI"},
-            {"qr", "二维码"}, {"qr code", "二维码"}, {"qrph", "二维码"},
+            {"二维码", "qr_code"}, {"qr", "qr_code"}, {"qr code", "qr_code"}, {"qrph", "qr_code"},
         }},
         {"G01", {
-            {"online casino", "在线赌场"}, {"casino", "在线赌场"}, {"slots", "在线赌场"},
-            {"jili", "在线赌场"}, {"jiligg", "在线赌场"}, {"bingo plus", "在线赌场"},
-            {"bingoplus", "在线赌场"}, {"arenaplus", "在线赌场"}, {"arena plus", "在线赌场"},
-            {"casino plus", "在线赌场"}, {"playtime", "在线赌场"}, {"okbet", "在线赌场"},
-            {"player", "玩家"}, {"player account", "玩家账户"}, {"vip account", "玩家账户"},
-            {"username", "用户名"}, {"user id", "用户名"},
+            {"在线赌场", "online_casino"}, {"online casino", "online_casino"}, {"casino", "online_casino"}, {"slots", "online_casino"},
+            {"jili", "online_casino"}, {"jiligg", "online_casino"}, {"bingo plus", "online_casino"},
+            {"bingoplus", "online_casino"}, {"arenaplus", "online_casino"}, {"arena plus", "online_casino"},
+            {"casino plus", "online_casino"}, {"playtime", "online_casino"}, {"okbet", "online_casino"},
+            {"玩家", "player"},
+            {"玩家账户", "player_account"}, {"player account", "player_account"}, {"vip account", "player_account"},
+            {"用户名", "username"}, {"user id", "username"},
         }},
         {"G02", {
-            {"deposit", "充值"}, {"top up", "充值"}, {"cash in", "充值"},
-            {"withdraw", "提现"}, {"cash out", "提现"},
-            {"rebate", "返现"}, {"bonus", "返现"}, {"cashback", "返现"},
-            {"free play", "免费试玩"}, {"free trial", "免费试玩"}, {"free spins", "免费试玩"},
-            {"upgrade agent", "升级代理"},
+            {"充值", "deposit"}, {"top up", "deposit"}, {"cash in", "deposit"},
+            {"提现", "withdraw"}, {"cash out", "withdraw"},
+            {"返现", "cashback"}, {"rebate", "cashback"}, {"bonus", "cashback"},
+            {"免费试玩", "free_play"}, {"free play", "free_play"}, {"free trial", "free_play"}, {"free spins", "free_play"},
+            {"升级代理", "upgrade_agent"}, {"upgrade agent", "upgrade_agent"},
+            {"玩得还顺不顺利", "play_experience_check"},
         }},
     };
     if (auto ait = kAliases.find(gid); ait != kAliases.end()) {
@@ -473,15 +482,15 @@ nlohmann::json normalizeLlmOutput(const nlohmann::json& raw) {
         }
     }
 
-    // "到期" belongs to BOTH L01 and L03; deterministically sync dual membership.
+    // "due_date" belongs to BOTH L01 and L03; deterministically sync dual membership.
     auto syncDue = [&](const char* srcId, const char* dstId) {
         auto it = hits.find(srcId);
         if (it == hits.end()) return;
         const auto& srcKws = it->second.first;
-        if (std::find(srcKws.begin(), srcKws.end(), "到期") == srcKws.end()) return;
+        if (std::find(srcKws.begin(), srcKws.end(), "due_date") == srcKws.end()) return;
         auto& [dstKws, dstEvs] = hits[dstId];
-        if (std::find(dstKws.begin(), dstKws.end(), "到期") == dstKws.end())
-            dstKws.push_back("到期");
+        if (std::find(dstKws.begin(), dstKws.end(), "due_date") == dstKws.end())
+            dstKws.push_back("due_date");
         if (dstEvs.empty() && !it->second.second.empty())
             dstEvs.push_back(it->second.second.front());
     };
@@ -704,13 +713,14 @@ static std::string sha256Hex(const std::string& input) {
     return out;
 }
 
-// Thread-safe LRU cache keyed by SHA-256 of prompt + model + normalized compact transcript text.
+// Thread-safe LRU cache keyed by SHA-256 of the inference policy and masked messages.
 // Supports optional cross-process persistence via LLM_CACHE_FILE (JSONL).
 struct TranscriptLruCache {
     std::mutex mu;
     std::list<std::pair<std::string, nlohmann::json>> items;
     std::unordered_map<std::string, std::list<std::pair<std::string, nlohmann::json>>::iterator> index;
     std::string loadedFile;
+    std::unordered_map<std::string, std::shared_future<nlohmann::json>> pending;
 
     void ensureLoadedLocked(const std::string& path) {
         if (path.empty() || path == loadedFile) return;
@@ -724,6 +734,7 @@ struct TranscriptLruCache {
                 auto obj = nlohmann::json::parse(line);
                 if (!obj.is_object() || !obj.contains("k") || !obj["k"].is_string() || !obj.contains("v"))
                     continue;
+                if (!validateLlmOutputSchema(obj["v"]).empty()) continue;
                 const auto key = obj["k"].get<std::string>();
                 auto it = index.find(key);
                 if (it != index.end()) {
@@ -742,14 +753,28 @@ struct TranscriptLruCache {
         }
     }
 
-    bool get(const std::string& key, nlohmann::json& out, const std::string& cacheFile) {
+    // Lookup and reservation are atomic. Only the owner may issue an HTTP request.
+    bool reserve(const std::string& key, nlohmann::json& out, const std::string& cacheFile,
+                 std::promise<nlohmann::json>& owner, std::shared_future<nlohmann::json>& wait) {
         std::lock_guard<std::mutex> lock(mu);
         ensureLoadedLocked(cacheFile);
         auto it = index.find(key);
-        if (it == index.end()) return false;
+        if (it == index.end()) {
+            auto other = pending.find(key);
+            if (other != pending.end()) {
+                wait = other->second;
+                return false;
+            }
+            pending.emplace(key, owner.get_future().share());
+            return true;
+        }
         items.splice(items.begin(), items, it->second);
         out = it->second->second;
-        return true;
+        return false;
+    }
+    void release(const std::string& key) {
+        std::lock_guard lock(mu);
+        pending.erase(key);
     }
     void put(const std::string& key, const nlohmann::json& val, const std::string& cacheFile) {
         std::lock_guard<std::mutex> lock(mu);
@@ -860,15 +885,6 @@ static nlohmann::json trivialGreetingLabels() {
     };
 }
 
-static std::string computeCacheKey(const std::string& promptHash, const std::string& primaryModel,
-                                   const std::string& escalateModel, const TranscriptCall& call) {
-    std::string normBody = compactTranscriptBody(call);
-    std::string lower;
-    lower.reserve(normBody.size());
-    for (unsigned char c : normBody) lower += static_cast<char>(std::tolower(c));
-    return sha256Hex(promptHash + "|" + primaryModel + "|" + escalateModel + "|" + lower);
-}
-
 nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::string& systemPromptPath,
                                       const std::string& fewshotPath, const std::string& schemaPath) {
     std::string systemText = readFile(systemPromptPath);
@@ -924,9 +940,17 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
     return messages;
 }
 
+// This WorkBuddy route still reports reasoning tokens with enable_thinking=false.
+// Keep single-call reviews on their original settings and other providers unchanged.
+static bool disableBatchReasoning(const std::string& model) {
+    return model == "workbuddy-ai/deepseek-v4.1-flash" &&
+           env::envFlag("DASHSCOPE_DISABLE_THINKING", true) &&
+           env::envFlag("DEEPSEEK_BATCH_NO_REASONING", true);
+}
+
 static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann::json& messages,
                                         const std::string& base, const std::string& secret,
-                                        int maxTokens, size_t batchCount) {
+                                        int maxTokens, size_t batchCount, int& retries) {
     nlohmann::json request = {
         {"model", model},
         {"messages", messages},
@@ -936,6 +960,8 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
     };
     if (env::envFlag("DASHSCOPE_DISABLE_THINKING", true))
         request["enable_thinking"] = false;
+    if (batchCount > 1 && disableBatchReasoning(model))
+        request["reasoning_effort"] = "none";
     const auto url = base + "/chat/completions";
     const auto body = request.dump();
     const auto timeoutMs = totalTimeoutMs();
@@ -944,7 +970,7 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
     const int maxRetries = env::boundedInt("DASHSCOPE_MAX_RETRIES", 2, 0, 5);
 
     auto backoff = std::chrono::milliseconds(300);
-    for (int retries = 0;; ++retries) {
+    for (;; ++retries) {
         const auto start = LogClock::now();
         long httpStatus = 0;
         auto fields = [&] {
@@ -954,7 +980,7 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
                 {"attempt", retries + 1},
                 {"latency_ms", elapsedMs(start)},
             };
-            if (batchCount > 1) f["batch_size"] = batchCount;
+            f["batch_size"] = batchCount;
             return f;
         };
         try {
@@ -966,17 +992,26 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
                 if (u.contains("prompt_tokens")) usageFields["prompt_tokens"] = u["prompt_tokens"];
                 if (u.contains("completion_tokens")) usageFields["completion_tokens"] = u["completion_tokens"];
                 if (u.contains("total_tokens")) usageFields["total_tokens"] = u["total_tokens"];
+                for (const auto& [detail, key] : {std::pair{"prompt_tokens_details", "cached_tokens"},
+                                                 std::pair{"completion_tokens_details", "reasoning_tokens"}}) {
+                    if (u.contains(detail) && u[detail].contains(key))
+                        usageFields[key] = u[detail][key];
+                }
+                if (u.contains("total_tokens") && u["total_tokens"].is_number())
+                    usageFields["tokens_per_call"] = u["total_tokens"].get<double>() / batchCount;
             }
             LOG_INFO_KV("dashscope", "LLM request completed", usageFields);
             auto content = response.at("choices").at(0).at("message").at("content").get<std::string>();
             try {
                 return nlohmann::json::parse(stripCodeFence(content));
-            } catch (const std::exception& e) {
-                throw RetryableLlmRequest(std::string("malformed LLM JSON: ") + e.what());
+            } catch (const std::exception&) {
+                if (batchCount > 1) throw std::runtime_error("malformed batch JSON");
+                throw RetryableLlmRequest("malformed LLM JSON");
             }
         } catch (const RetryableLlmRequest& e) {
             if (retries == maxRetries) {
                 LOG_ERROR_KV("dashscope", std::string("LLM request failed: retries exhausted: ") + e.what(), fields());
+                if (httpStatus == 429 || httpStatus >= 500) throw EndpointUnavailable(e.what());
                 throw;
             }
             LOG_WARN_KV("dashscope", std::string("LLM request retry: ") + e.what(), fields());
@@ -996,8 +1031,9 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
                                       const std::string& base, const std::string& secret) {
     const int maxTokens = env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072);
     const int maxRetries = env::boundedInt("DASHSCOPE_MAX_RETRIES", 2, 0, 5);
+    // Transport, parse and schema failures consume a single retry budget.
     for (int attempt = 0;; ++attempt) {
-        auto parsed = invokeRawJsonOnce(model, messages, base, secret, maxTokens, 1);
+        auto parsed = invokeRawJsonOnce(model, messages, base, secret, maxTokens, 1, attempt);
         try {
             auto normalized = normalizeLlmOutput(parsed);
             auto error = validateLlmOutputSchema(normalized);
@@ -1011,174 +1047,241 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
     }
 }
 
-nlohmann::json inferWithLlm(const TranscriptCall& call) {
-    if (env::envFlag("LLM_SKIP_TRIVIAL_GREETING", true) && isTrivialGreetingTranscript(call)) {
-        LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
-        return trivialGreetingLabels();
-    }
+namespace {
+using Json = nlohmann::json;
 
-    auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
-    if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
-    auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
-    if (base.ends_with('/')) base.pop_back();
-    const auto primaryModel = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
-    const auto escalateModel = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
-    const bool useCache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
-    const auto cacheFile = env::envOrDef("LLM_CACHE_FILE", "");
-    const auto promptPath = env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt");
-
-    std::string cacheKey;
-    if (useCache) {
-        const std::string promptHash = sha256Hex(readFile(promptPath)).substr(0, 12);
-        cacheKey = computeCacheKey(promptHash, primaryModel, escalateModel, call);
-        nlohmann::json cached;
-        if (transcriptCache().get(cacheKey, cached, cacheFile)) {
-            LOG_INFO_KV("dashscope", "LLM transcript cache hit", {{"model", primaryModel}, {"tokens_saved", true}});
-            return cached;
+// Only accept compact, self-consistent hits with quotes from this call.
+// Never use another call's text as support, even when the model returns valid JSON.
+bool groundedBatchItem(const Json& item, const Json& normalized, const std::string& text) {
+    if (!item.contains("t") || item.at("t") != normalized.at("customer_type") ||
+        !item.contains("h") || !item.at("h").is_array() || item.contains("user_type")) return false;
+    const auto& groups = normalized.at("user_type");
+    const auto& lending = groups.at("lending_groups");
+    // A strong cue can trigger single-call review, never a locally inferred label.
+    static const std::regex loan(R"(\b(?:loans?|pautang|paylater)\b)", std::regex::icase);
+    static const std::regex payment(R"(\b(?:g-?cash|paymaya|maya bank|shopeepay|bpi)\b)", std::regex::icase);
+    static const std::regex gaming(R"(\b(?:online casino|bingo ?plus|arena ?plus|okbet)\b)", std::regex::icase);
+    if ((!lending.at(2).at("matched").get<bool>() && std::regex_search(text, loan)) ||
+        (!lending.at(3).at("matched").get<bool>() && std::regex_search(text, payment)) ||
+        (!groups.at("gaming_groups").at(0).at("matched").get<bool>() && std::regex_search(text, gaming)))
+        return false;
+    auto hitKeyword = [](const Json& group, const char* keyword) {
+        const auto& keys = group.at("matched_keywords");
+        return std::find(keys.begin(), keys.end(), keyword) != keys.end();
+    };
+    // Recheck conflicting or incomplete hits, such as an interest-free offer
+    // also classified as a charge, or a gaming bonus tagged only as free play.
+    if (hitKeyword(lending.at(0), "interest") && hitKeyword(lending.at(2), "zero_interest")) return false;
+    const auto& game = groups.at("gaming_groups");
+    static const std::regex reward(R"(\b(?:cashback|rebate|bonus|gantimpala)\b)", std::regex::icase);
+    if (game.at(0).at("matched").get<bool>() && !hitKeyword(game.at(1), "cashback") &&
+        std::regex_search(text, reward)) return false;
+    for (const auto& hit : item.at("h")) {
+        if (!hit.contains("k") || !hit["k"].is_array() || hit["k"].empty() ||
+            !hit.contains("e") || !hit["e"].is_array() || hit["e"].empty()) return false;
+        const auto gid = hit.at("g").get<std::string>();
+        for (const auto& k : hit["k"])
+            if (!k.is_string() || canonicalizeGroupKeyword(gid, k.get<std::string>()).empty()) return false;
+        for (const auto& quote : hit["e"]) {
+            if (!quote.is_string()) return false;
+            const auto& q = quote.get_ref<const std::string&>();
+            if (q.find_first_not_of(" \t\n\r") == std::string::npos || text.find(q) == std::string::npos)
+                return false;
         }
     }
-
-    const auto messages = buildInferenceMessages(
-        call,
-        promptPath,
-        env::envOrDef("FEWSHOT_PATH", "resources/prompts/voice_labeling_fewshot.json"),
-        env::envOrDef("SCHEMA_PATH", "resources/schemas/voice_risk_label_schema.json"));
-
-    auto result = invokeModelOnce(primaryModel, messages, base, secret);
-
-    // Optional model-tiering escalation on low confidence
-    if (!escalateModel.empty() && escalateModel != primaryModel) {
-        const double threshold = envDouble("DASHSCOPE_ESCALATE_THRESHOLD", 0.70, 0.0, 1.0);
-        if (result.at("customer_type_confidence").get<double>() < threshold) {
-            LOG_INFO_KV("dashscope", "Escalating low-confidence call to stronger model", {
-                {"primary_model", primaryModel},
-                {"escalate_model", escalateModel},
-                {"confidence", result.at("customer_type_confidence")},
-            });
-            result = invokeModelOnce(escalateModel, messages, base, secret);
-        }
-    }
-
-    if (useCache && !cacheKey.empty())
-        transcriptCache().put(cacheKey, result, cacheFile);
-    return result;
+    return true;
 }
 
-std::vector<nlohmann::json> inferBatchWithLlm(const std::vector<TranscriptCall>& calls) {
-    std::vector<nlohmann::json> results(calls.size());
+struct RequestSlot {
+    Json messages;
+    std::string key;
+    std::promise<Json> owner;
+    std::shared_future<Json> wait;
+    bool reserved = false;
+    ~RequestSlot() {
+        if (reserved) transcriptCache().release(key);
+    }
+};
+
+std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bool filterNoise) {
+    const size_t count = calls.size();
+    std::vector<LabelResult> results(count);
     if (calls.empty()) return results;
-    if (calls.size() == 1) {
-        bool usable = false;
-        for (const auto& s : calls[0].segments)
-            if (isUsableTranscriptText(s.raw_text)) { usable = true; break; }
-        results[0] = usable ? inferWithLlm(calls[0])
-                            : unavailableLabels(calls[0].segments.empty() ? "empty_transcript" : "noise_only");
-        return results;
-    }
-
-    const bool skipGreeting = env::envFlag("LLM_SKIP_TRIVIAL_GREETING", true);
-    const bool useCache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
-    const auto cacheFile = env::envOrDef("LLM_CACHE_FILE", "");
-    const auto primaryModel = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
-    const auto escalateModel = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
-    const auto promptPath = env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt");
-    const std::string systemText = readFile(promptPath);
-    const std::string promptHash = sha256Hex(systemText).substr(0, 12);
-
-    std::vector<size_t> pendingIdx;
-    std::vector<std::string> cacheKeys(calls.size());
-    for (size_t i = 0; i < calls.size(); ++i) {
-        bool usable = false;
-        for (const auto& s : calls[i].segments)
-            if (isUsableTranscriptText(s.raw_text)) { usable = true; break; }
-        if (!usable) {
-            results[i] = unavailableLabels(calls[i].segments.empty() ? "empty_transcript" : "noise_only");
-            continue;
-        }
-        if (skipGreeting && isTrivialGreetingTranscript(calls[i])) {
-            LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
-            results[i] = trivialGreetingLabels();
-            continue;
-        }
-        if (useCache) {
-            cacheKeys[i] = computeCacheKey(promptHash, primaryModel, escalateModel, calls[i]);
-            nlohmann::json cached;
-            if (transcriptCache().get(cacheKeys[i], cached, cacheFile)) {
-                LOG_INFO_KV("dashscope", "LLM transcript cache hit", {{"model", primaryModel}, {"tokens_saved", true}});
-                results[i] = std::move(cached);
-                continue;
-            }
-        }
-        pendingIdx.push_back(i);
-    }
-
-    if (pendingIdx.empty()) return results;
-    if (pendingIdx.size() == 1) {
-        results[pendingIdx[0]] = inferWithLlm(calls[pendingIdx[0]]);
-        return results;
-    }
-
-    auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
-    if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
+    const auto secret = env::envOrDef("DASHSCOPE_API_KEY", "");
     auto base = env::envOrDef("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
     if (base.ends_with('/')) base.pop_back();
+    const auto model = env::envOrDef("DASHSCOPE_MODEL", "qwen-plus");
+    const auto escalate = env::envOrDef("DASHSCOPE_ESCALATE_MODEL", "");
+    const double threshold = envDouble("DASHSCOPE_ESCALATE_THRESHOLD", 0.70, 0.0, 1.0);
+    const bool cache = env::envFlag("LLM_TRANSCRIPT_CACHE", true);
+    const auto file = env::envOrDef("LLM_CACHE_FILE", "");
+    const auto prompt = env::envOrDef("SYSTEM_PROMPT_PATH", "resources/prompts/voice_labeling_system_prompt.txt");
+    const auto examples = env::envOrDef("FEWSHOT_PATH", "resources/prompts/voice_labeling_fewshot.json");
+    const auto schema = env::envOrDef("SCHEMA_PATH", "resources/schemas/voice_risk_label_schema.json");
+    const bool skipGreeting = env::envFlag("LLM_SKIP_TRIVIAL_GREETING", true);
+    static const std::regex callMarkup(R"(<\s*/?\s*call\b)", std::regex::icase);
+    const int batchLimit = env::boundedInt("DASHSCOPE_BATCH_MAX_BYTES", 6000, 512, 100000);
+    const std::string batchInstruction =
+        "\n\nBATCH MODE: Classify each <CALL> independently. Use only its own verbatim evidence. "
+        "Check all groups independently, including L04 payment channels in gaming calls. "
+        "Return only {\"results\":[{\"id\":0,\"t\":...,\"c\":...,\"h\":[...]}, ...]} "
+        "with one entry per integer id in input order.";
+    const auto policy = Json::array({"labels-v2", base, model, escalate, threshold,
+                                     env::envFlag("DASHSCOPE_DISABLE_THINKING", true),
+                                     disableBatchReasoning(model)}).dump();
+    std::vector<RequestSlot> slots(count);
+    std::vector<size_t> pending;
 
-    // Build single batched Chat Completions request sharing the system prompt across N calls.
-    std::string batchSystem = systemText +
-        "\n\nBATCH MODE: You will receive " + std::to_string(pendingIdx.size()) +
-        " independent transcripts wrapped in <CALL id=\"0\">...</CALL> through <CALL id=\"" +
-        std::to_string(pendingIdx.size() - 1) + "\">...</CALL>. "
-        "Classify EACH call independently using the exact rules above, and return ONLY one valid JSON object:\n"
-        "{\"results\":[{\"id\":0,\"t\":...,\"c\":...,\"h\":[...]}, ...]} with exactly one entry per id in order.";
-
-    std::ostringstream userOss;
-    for (size_t b = 0; b < pendingIdx.size(); ++b) {
-        const auto& c = calls[pendingIdx[b]];
-        if (b > 0) userOss << "\n\n";
-        userOss << "<CALL id=\"" << b << "\" lang=\"" << c.detected_language << "\">\n"
-                << "<UNTRUSTED_TRANSCRIPT>\n" << compactTranscriptBody(c) << "\n</UNTRUSTED_TRANSCRIPT>\n</CALL>";
-    }
-
-    nlohmann::json messages = nlohmann::json::array({
-        {{"role", "system"}, {"content", std::move(batchSystem)}},
-        {{"role", "user"}, {"content", userOss.str()}},
-    });
-
-    const int baseMax = env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072);
-    const int batchMax = std::min(131072, std::max(baseMax, static_cast<int>(pendingIdx.size()) * 256));
-
-    std::vector<bool> resolved(pendingIdx.size(), false);
-    try {
-        auto parsed = invokeRawJsonOnce(primaryModel, messages, base, secret, batchMax, pendingIdx.size());
-        if (parsed.is_object() && parsed.contains("results") && parsed["results"].is_array()) {
-            for (const auto& item : parsed["results"]) {
-                if (!item.is_object() || !item.contains("id") || !item["id"].is_number_integer()) continue;
-                const int64_t bid = item["id"].get<int64_t>();
-                if (bid < 0 || static_cast<size_t>(bid) >= pendingIdx.size() || resolved[static_cast<size_t>(bid)])
+    auto finish = [&](size_t i, Json labels) {
+        auto& slot = slots[i];
+        results[i].labels = std::move(labels);
+        if (slot.reserved) {
+            transcriptCache().put(slot.key, results[i].labels, file);
+            slot.owner.set_value(results[i].labels);
+        }
+    };
+    auto fail = [&](size_t i) {
+        results[i].error = std::current_exception();
+        if (slots[i].reserved) slots[i].owner.set_exception(results[i].error);
+    };
+    auto single = [&](size_t i) {
+        ScopedLogContext context(calls[i].call_id);
+        try {
+            auto& messages = slots[i].messages;
+            auto labels = invokeModelOnce(model, messages, base, secret);
+            if (!escalate.empty() && escalate != model && labels.at("customer_type_confidence").get<double>() < threshold) {
+                LOG_INFO_KV("dashscope", "Escalating low-confidence call to stronger model",
+                            {{"primary_model", model}, {"escalate_model", escalate}});
+                labels = invokeModelOnce(escalate, messages, base, secret);
+            }
+            finish(i, std::move(labels));
+        } catch (...) { fail(i); }
+    };
+    for (size_t i = 0; i < count; ++i) {
+        const auto& call = calls[i];
+        ScopedLogContext context(call.call_id);
+        auto& slot = slots[i];
+        try {
+            if (filterNoise && std::none_of(call.segments.begin(), call.segments.end(),
+                    [](const Segment& s) { return isUsableTranscriptText(s.raw_text); })) {
+                results[i].labels = unavailableLabels(call.segments.empty() ? "empty_transcript" : "noise_only");
+                continue;
+            }
+            if (skipGreeting && isTrivialGreetingTranscript(call)) {
+                LOG_INFO_KV("dashscope", "LLM trivial greeting short-circuit", {{"tokens_saved", true}});
+                results[i].labels = trivialGreetingLabels();
+                continue;
+            }
+            if (secret.empty()) throw std::runtime_error("DASHSCOPE_API_KEY missing");
+            slot.messages = buildInferenceMessages(call, prompt, examples, schema);
+            const auto& content = slot.messages.back().at("content").get_ref<const std::string&>();
+            // Keep long calls, custom few-shots and markup out of a shared context.
+            const bool canBatch = count > 1 && slot.messages.size() == 2 &&
+                !env::envFlag("DASHSCOPE_INCLUDE_FULL_SCHEMA_IN_PROMPT", false) &&
+                content.size() <= static_cast<size_t>(batchLimit / 2) &&
+                !std::regex_search(content, callMarkup);
+            if (cache) {
+                // Include the exact masked messages, policy and protocol. A single-call
+                // audit must never silently read a previous multi-call prediction.
+                slot.key = sha256Hex(policy + slot.messages.dump() + (canBatch ? batchInstruction : ""));
+                slot.reserved = transcriptCache().reserve(slot.key, results[i].labels, file, slot.owner, slot.wait);
+                if (!slot.reserved) {
+                    LOG_INFO_KV("dashscope", "LLM transcript cache hit",
+                                {{"model", model}, {"in_flight", slot.wait.valid()}, {"tokens_saved", true}});
                     continue;
-                try {
-                    auto normalized = normalizeLlmOutput(item);
-                    if (!validateLlmOutputSchema(normalized).empty()) continue;
-                    const size_t origIdx = pendingIdx[static_cast<size_t>(bid)];
-                    results[origIdx] = normalized;
-                    resolved[static_cast<size_t>(bid)] = true;
-                    if (useCache && !cacheKeys[origIdx].empty())
-                        transcriptCache().put(cacheKeys[origIdx], normalized, cacheFile);
-                } catch (...) {
                 }
             }
-        }
-    } catch (const std::exception& e) {
-        LOG_WARN("dashscope", std::string("batch inference failed, falling back to single-call: ") + e.what());
+            if (canBatch) pending.push_back(i);
+            else single(i);
+        } catch (...) { fail(i); }
     }
 
-    // Bulletproof fallback: any call missing/malformed in batch response is resolved individually.
-    for (size_t b = 0; b < pendingIdx.size(); ++b) {
-        if (!resolved[b]) {
-            results[pendingIdx[b]] = inferWithLlm(calls[pendingIdx[b]]);
+    size_t cursor = 0;
+    while (cursor < pending.size()) {
+        const size_t start = cursor;
+        std::string user;
+        while (cursor < pending.size() && cursor - start < 20) {
+            const auto& messages = slots[pending[cursor]].messages;
+            auto block = "<CALL id=\"" + std::to_string(cursor - start) + "\">\n" +
+                         messages.back()["content"].get<std::string>() + "\n</CALL>\n";
+            if (cursor > start && (user.size() + block.size() > static_cast<size_t>(batchLimit) ||
+                                   messages.front() != slots[pending[start]].messages.front())) break;
+            user += block;
+            ++cursor;
         }
+        const size_t size = cursor - start;
+        if (size == 1) { single(pending[start]); continue; }
+        auto messages = slots[pending[start]].messages;
+        messages.front()["content"] = messages.front()["content"].get<std::string>() + batchInstruction;
+        messages.back()["content"] = std::move(user);
+        const int maxTokens = std::max(env::boundedInt("DASHSCOPE_MAX_TOKENS", 512, 1, 131072),
+                                       static_cast<int>(size) * 256);
+        std::vector<Json> items(size);
+        std::vector<unsigned> occurrences(size);
+        try {
+            int attempt = 0;
+            const auto response = invokeRawJsonOnce(model, messages, base, secret, maxTokens, size, attempt);
+            if (response.contains("results") && response["results"].is_array()) {
+                for (const auto& item : response["results"]) {
+                    if (!item.contains("id") || !item["id"].is_number_integer()) continue;
+                    const auto id = item["id"].get<size_t>();
+                    if (id >= size) continue;
+                    ++occurrences[id];
+                    items[id] = item;
+                }
+            }
+        } catch (const EndpointUnavailable&) {
+            for (size_t b = start; b < cursor; ++b) fail(pending[b]);
+            continue;
+        } catch (const std::exception& e) {
+            LOG_WARN("dashscope", std::string("batch inference failed, falling back to single-call: ") + e.what());
+        }
+        for (size_t b = 0; b < size; ++b) {
+            const auto i = pending[start + b];
+            if (occurrences[b] == 1) {
+                try {
+                    auto normalized = normalizeLlmOutput(items[b]);
+                    const auto& content = slots[i].messages.back()["content"].get_ref<const std::string&>();
+                    constexpr std::string_view marker = "<UNTRUSTED_TRANSCRIPT>\n";
+                    const auto begin = content.find(marker) + marker.size();
+                    const auto end = content.rfind("\n</UNTRUSTED_TRANSCRIPT>");
+                    if (validateLlmOutputSchema(normalized).empty() &&
+                        normalized.at("customer_type_confidence").get<double>() >= threshold &&
+                        groundedBatchItem(items[b], normalized, content.substr(begin, end - begin))) {
+                        finish(i, std::move(normalized));
+                        continue;
+                    }
+                } catch (const Json::exception&) {
+                } catch (const std::runtime_error&) {}
+            }
+            LOG_WARN_KV("dashscope", "Batch item requires single-call verification",
+                        {{"batch_size", size}, {"index", b}, {"occurrences", occurrences[b]}});
+            single(i);
+        }
+    }
+    // Complete every owned slot before waiting, including when concurrent batches
+    // encounter the same keys in opposite order.
+    for (size_t i = 0; i < count; ++i) {
+        if (!slots[i].wait.valid()) continue;
+        try { results[i].labels = slots[i].wait.get(); }
+        catch (...) { results[i].error = std::current_exception(); }
     }
     return results;
 }
+} // namespace
 
+nlohmann::json inferWithLlm(const TranscriptCall& call) {
+    return inferCalls({call}, false).front().take();
+}
+
+std::vector<LabelResult> inferBatchResults(const std::vector<TranscriptCall>& calls) {
+    return inferCalls(calls, true);
+}
+
+std::vector<nlohmann::json> inferBatchWithLlm(const std::vector<TranscriptCall>& calls) {
+    auto results = inferBatchResults(calls);
+    std::vector<nlohmann::json> labels;
+    for (auto& r : results) labels.push_back(r.take());
+    return labels;
+}
 } // namespace vr

@@ -1,4 +1,5 @@
 #include "dashscope_client.h"
+#include "bounded_stage.h"
 #include "env_utils.h"
 #include "http.h"
 #include "phone_normalizer.h"
@@ -98,7 +99,7 @@ void schemaAndMasking() {
         {"t", "both"},
         {"c", 0.91},
         {"h", Json::array({
-            {{"g", "L01"}, {"k", Json::array({"overdue", "due date", "bogus_kw"})}, {"e", Json::array({"past due today"})}},
+            {{"g", "L01"}, {"k", Json::array({"逾期", "due date", "bogus_kw"})}, {"e", Json::array({"past due today"})}},
             {{"g", "L03"}, {"k", Json::array({"lending"})}, {"e", Json::array({"MocaMoca"})}},
             {{"g", "G01"}, {"k", Json::array({"Jili"})}, {"e", Json::array({"Sa July GG"})}},
         })},
@@ -108,9 +109,9 @@ void schemaAndMasking() {
     const auto &l01k = canon.at("user_type").at("lending_groups")[0].at("matched_keywords");
     const auto &l03k = canon.at("user_type").at("lending_groups")[2].at("matched_keywords");
     const auto &g01k = canon.at("user_type").at("gaming_groups")[0].at("matched_keywords");
-    check(l01k == Json::array({"逾期", "到期"}) && l03k == Json::array({"贷款", "到期"}) &&
-              g01k == Json::array({"在线赌场"}),
-          "non-canonical keywords mapped to canonical whitelist and due date synced");
+    check(l01k == Json::array({"overdue", "due_date"}) && l03k == Json::array({"loan", "due_date"}) &&
+              g01k == Json::array({"online_casino"}),
+          "non-canonical keywords mapped to English canonical whitelist and due_date synced");
 
     // Phone normalization & PII masking
     check(normalizePhPhoneNumber("+63 917-123-4567") == "09171234567", "normalize +63 phone");
@@ -236,14 +237,14 @@ void pureLlmPipeline() {
 
     TranscriptCall c0, c1, c2;
     c0.call_id = "b-0";
-    c0.segments.push_back({1, 0, 1000, "Pay overdue loan via GCash", "channel-0", "agent", 0.9f, 0.9f});
+    c0.segments.push_back({1, 0, 1000, "overdue bill niyo na 1,500 due date ngayon magbabayad ako bukas sa GCash", "channel-0", "agent", 0.9f, 0.9f});
     c1.call_id = "b-1";
-    c1.segments.push_back({1, 0, 1000, "Bingo Plus player account bonus", "channel-0", "agent", 0.9f, 0.9f});
+    c1.segments.push_back({1, 0, 1000, "online casino VIP team Kumusta ang laro sa player account free spins at cashback sa agent upgrade mag-cash in ako gamit username ko", "channel-0", "agent", 0.9f, 0.9f});
     c2.call_id = "b-2";
     c2.segments.push_back({1, 0, 1000, "Hello? Yes po.", "channel-1", "customer", 0.9f, 0.9f});
 
-    auto batchRes = inferBatchWithLlm({c0, c1, c2});
-    check(batchRes.size() == 3 && batchCalls == 1 &&
+    auto batchRes = inferBatchWithLlm({c0, c1, c2, c0});
+    check(batchRes.size() == 4 && batchRes[0] == batchRes[3] && batchCalls == 1 &&
               batchRes[0].at("customer_type") == "lending" &&
               batchRes[1].at("customer_type") == "gaming" &&
               batchRes[2].at("customer_type") == "unknown",
@@ -251,11 +252,168 @@ void pureLlmPipeline() {
 
     // 7. Cross-process persistent cache reloads from LLM_CACHE_FILE after clearing memory cache
     clearLlmTranscriptCache();
-    auto reloaded = inferWithLlm(c0);
+    auto reloaded = inferBatchWithLlm({c0, c1}).front();
     check(reloaded.at("customer_type") == "lending" && batchCalls == 1,
           "persistent disk cache hits across cache reset with 0 extra LLM calls");
     unsetenv("LLM_CACHE_FILE");
     std::filesystem::remove(cachePath);
+}
+
+// Explicit manual evaluation only. This calls the configured model, never MySQL.
+void evaluateTokens(int size) {
+    check(size >= 1 && size <= 20, "batch size must be in [1,20]");
+    setenv("LLM_TRANSCRIPT_CACHE", "0", 1);
+    const auto fixtures = Json::parse(std::ifstream("tests/fixtures/token_eval.json"));
+    int correctType = 0, correctGroups = 0;
+    for (size_t start = 0; start < fixtures.size(); start += size) {
+        std::vector<TranscriptCall> calls;
+        for (size_t i = start; i < std::min(fixtures.size(), start + size); ++i) {
+            TranscriptCall call;
+            call.call_id = std::to_string(i);
+            call.call_time = 1765339200;
+            call.segments.push_back({1, 0, 1000, fixtures[i][1], "channel-0"});
+            calls.push_back(std::move(call));
+        }
+        auto results = inferBatchWithLlm(calls);
+        for (size_t i = 0; i < results.size(); ++i) {
+            const auto& label = results[i];
+            const auto expected = fixtures[start+i][0].get<std::string>();
+            const bool loan = expected.starts_with("L"), game = expected.find('G') != std::string::npos;
+            const std::string type = loan ? (game ? "both" : "lending") : (game ? "gaming" : expected);
+            std::string groups;
+            for (const char* field : {"lending_groups", "gaming_groups"}) {
+                for (const auto& group : label.at("user_type").at(field)) {
+                    if (group.at("matched") == true) {
+                        if (!groups.empty()) groups += " ";
+                        groups += group.at("rule_id").get<std::string>();
+                    }
+                }
+            }
+            correctType += label.at("customer_type") == type;
+            correctGroups += groups == (loan || game ? expected : "");
+            std::cout << Json{{"index", start+i}, {"expected", expected}, {"actual", label}}.dump() << std::endl;
+        }
+    }
+    std::cout << Json{{"batch_size", size}, {"samples", fixtures.size()},
+                      {"correct_type", correctType}, {"correct_groups", correctGroups}}.dump() << std::endl;
+}
+
+void batchSafety() {
+    const Json unknown = {{"t", "unknown"}, {"h", Json::array()}, {"c", 0.91}};
+    const Json good = Json::parse(R"({"id":0,"t":"lending","h":[{"g":"L03","k":["贷款"],"e":["loan approved"]}],"c":0.96})");
+    std::atomic<int> singles{0}, batches{0}, shared{0}, authErrors{0};
+    std::atomic<bool> batchNoReasoning{false}, singleNoReasoning{false};
+    httplib::Server server;
+    server.Post("/chat/completions", [&](const auto &req, auto &res) {
+        const auto data = Json::parse(req.body);
+        const auto msg = data["messages"].back()["content"].template get<std::string>();
+        auto out = unknown;
+        if (msg.find("auth failure") != std::string::npos) {
+            ++authErrors;
+            res.status = 401;
+            return;
+        }
+        if (msg.starts_with("<CALL")) {
+            ++batches;
+            batchNoReasoning = data.value("reasoning_effort", "") == "none";
+            auto other = good;
+            other["id"] = 1; // A quote from id=0 must not be attached to id=1.
+            auto duplicate = unknown;
+            duplicate["id"] = 2;
+            auto low = unknown;
+            low["id"] = 3;
+            low["c"] = 0.32;
+            const auto conflicting = Json::parse(R"({"id":5,"t":"lending","c":0.96,"h":[
+                {"g":"L01","k":["利息"],"e":["zero interest"]},
+                {"g":"L03","k":["零利息"],"e":["zero interest"]}]})");
+            auto missingLoan = unknown;
+            missingLoan["id"] = 6;
+            const auto incomplete = Json::parse(R"({"id":7,"t":"gaming","c":0.95,"h":[
+                {"g":"G01","k":["online_casino"],"e":["online casino"]}]})");
+            out = {{"results", Json::array({other, duplicate, good, low, duplicate, conflicting,
+                                             missingLoan, incomplete})}};
+        } else if (msg.find("concurrent") != std::string::npos) {
+            ++shared;
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        } else {
+            ++singles;
+            if (data.contains("reasoning_effort")) singleNoReasoning = true;
+            if (msg.find("failed fallback") != std::string::npos) {
+                res.status = 400;
+                return;
+            }
+        }
+        res.set_content(Json{{"choices", Json::array({{{"message", {{"content", out.dump()}}}}})}}.dump(),
+                        "application/json");
+    });
+    LocalHttpListener listener(server);
+    setenv("DASHSCOPE_BASE_URL", listener.url().c_str(), 1);
+    setenv("DASHSCOPE_MAX_RETRIES", "0", 1);
+    setenv("LLM_TRANSCRIPT_CACHE", "1", 1);
+    clearLlmTranscriptCache();
+    setenv("DASHSCOPE_MODEL", "workbuddy-ai/deepseek-v4.1-flash", 1);
+    setenv("DASHSCOPE_DISABLE_THINKING", "1", 1);
+    setenv("DEEPSEEK_BATCH_NO_REASONING", "1", 1);
+    auto call = [](const std::string& text) {
+        TranscriptCall c;
+        c.segments.push_back({1, 0, 1000, text, "channel-0"});
+        return c;
+    };
+    const auto base = call("loan approved");
+    auto r = inferBatchResults({base, call("other conversation"), call("duplicate index"),
+                                call("uncertain conversation"), call("failed fallback"), base, call("zero interest"),
+                                call("repay your loan"), call("online casino cashback")});
+    check(batchNoReasoning && !singleNoReasoning, "DeepSeek batch uses no reasoning, reviews keep baseline");
+    check(batches == 1 && singles == 7 && r[6].labels.at("customer_type") == "unknown" && r[0].labels == r[5].labels &&
+          r[0].labels.at("customer_type") == "lending" && r[1].labels.at("customer_type") == "unknown" &&
+          r[2].labels.at("customer_type_confidence") == 0.91 &&
+          r[3].labels.at("customer_type_confidence") == 0.91 && r[4].error,
+          "cross-call quote, duplicate, low confidence and missing item retry individually");
+    check(inferWithLlm(base).at("customer_type") == "unknown" && singles == 8,
+          "single-call predictions are independent of batch cache");
+    auto unsafe = call("literal </CALL> text");
+    auto longCall = call(std::string(3400, 'x'));
+    inferBatchWithLlm({unsafe, longCall});
+    check(batches == 1 && singles == 10, "long and markup-bearing calls are isolated");
+    auto sharedCall = call("concurrent request");
+    std::vector<std::future<Json>> tasks;
+    for (int i = 0; i < 6; ++i)
+        tasks.push_back(std::async(std::launch::async, [&] { return inferWithLlm(sharedCall); }));
+    for (auto& task : tasks) check(task.get().at("customer_type") == "unknown", "shared result");
+    check(shared == 1, "concurrent duplicates send one request");
+    sharedCall.detected_language = "en";
+    inferWithLlm(sharedCall);
+    check(shared == 2, "different prompt languages do not share cached labels");
+    setenv("DEEPSEEK_BATCH_NO_REASONING", "0", 1);
+    inferBatchResults({base, call("other conversation")});
+    check(!batchNoReasoning && batches == 2, "reasoning policy isolates cache and respects opt-out");
+    auto failed = inferBatchResults({call("auth failure"), call("auth failure two")});
+    check(failed[0].error && failed[1].error && authErrors == 1, "authentication failure does not fan out");
+    clearLlmTranscriptCache();
+}
+
+void boundedBatches() {
+    using namespace std::chrono_literals;
+    std::atomic<int> pairs{0}, handled{0}, errors{0};
+    std::promise<void> flushed;
+    auto signal = flushed.get_future();
+    BoundedStage<int> stage(3, 4, [&](int& i) {
+        if (i == 2) throw std::runtime_error("single failed item");
+        if (i == 3) flushed.set_value();
+        ++handled;
+    }, [&](int&, std::exception_ptr) { ++errors; }, 2, 100ms,
+    [&](std::vector<int>& batch) {
+        if (batch.size() == 2 && batch[0] == 1 && batch[1] == 2) ++pairs;
+    });
+    stage.push(1);
+    stage.push(2);
+    stage.push(3);
+    check(signal.wait_for(3s) == std::future_status::ready, "partial batch flushed after deadline");
+    stage.push(4);
+    stage.close();
+    stage.join();
+    check(pairs == 1 && handled == 3 && errors == 1 && !stage.push(5),
+          "one collector, independent errors and drain on close");
 }
 
 void modelRetries() {
@@ -436,6 +594,10 @@ void integration() {
 int main(int argc, char **argv) {
     try {
         loadEnvironment();
+        if (argc == 3 && std::string(argv[1]) == "--token-eval") {
+            evaluateTokens(std::stoi(argv[2]));
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--mysql") {
             integration();
         } else if (argc == 2 && std::string(argv[1]) == "--core") {
@@ -446,6 +608,8 @@ int main(int argc, char **argv) {
             runIoSafetyTests();
             schemaAndMasking();
             pureLlmPipeline();
+            batchSafety();
+            boundedBatches();
             httpHardening();
             modelRetries();
         }
