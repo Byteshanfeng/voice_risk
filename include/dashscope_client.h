@@ -1,6 +1,7 @@
 #pragma once
 #include "types.h"
 #include <string>
+#include <exception>
 
 namespace vr {
 
@@ -19,6 +20,15 @@ nlohmann::json buildInferenceMessages(
     const std::string& schemaPath = "resources/schemas/voice_risk_label_schema.json");
 
 nlohmann::json inferWithLlm(const TranscriptCall& call);
+struct LabelResult {
+    nlohmann::json labels;
+    std::exception_ptr error;
+    nlohmann::json take() {
+        if (error) std::rethrow_exception(error);
+        return std::move(labels);
+    }
+};
+std::vector<LabelResult> inferBatchResults(const std::vector<TranscriptCall>& calls);
 std::vector<nlohmann::json> inferBatchWithLlm(const std::vector<TranscriptCall>& calls);
 
 } // namespace vr

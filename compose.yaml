@@ -103,12 +103,6 @@ services:
       VAD_MODEL_PATH: /app/third_party/whisper.cpp/models/for-tests-silero-v5.1.2-ggml.bin
       AUDIO_LOCAL_ROOT: /recordings
     volumes:
-      - type: bind
-        source: ${WHISPER_MODEL_PATH:-./third_party/whisper.cpp/ggml-medium.bin}
-        target: /models/ggml-medium.bin
-        read_only: true
-        bind:
-          create_host_path: false
       - *recordings
     depends_on:
       init-db:

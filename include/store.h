@@ -44,6 +44,7 @@ class Store {
     Json calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
                unsigned offset, const std::string &customerType = "",
                const std::string &classificationStatus = "");
+    Json metrics();
 
   private:
     // Keep cleanup alive until every connection on this thread has closed,

@@ -592,6 +592,13 @@ void integration() {
     std::unique_ptr<MYSQL_RES, decltype(&mysql_free_result)> r(mysql_store_result(f.db.get()), mysql_free_result);
     auto row = mysql_fetch_row(r.get());
     check(row && row[0] && std::string(row[0]) == "1", "new customer_type and user_type columns persisted accurately");
+
+    // Verify metrics aggregation
+    auto m = store.metrics();
+    check(m.at("offline_tasks").at("pending").get<uint64_t>() >= 1 &&
+              m.at("call_labels_latest").at("lending").get<uint64_t>() >= 1 &&
+              m.at("call_transcripts_total").get<uint64_t>() >= 1,
+          "store metrics reports tasks, latest labels, and transcripts");
 }
 
 } // namespace

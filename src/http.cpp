@@ -211,6 +211,27 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
             Json{{"transcript_id", t->id}, {"caller_number", t->caller}, {"callee_number", t->callee}});
         reply(res, 200, t->data);
     });
+    server.Get("/api/v1/metrics", [](const auto &req, auto &res) {
+        const auto m = Store().metrics();
+        if (req.get_param_value("format") == "json") {
+            reply(res, 200, m);
+            return;
+        }
+        std::string body;
+        body += "# HELP voice_risk_offline_tasks Offline task count by status\n";
+        body += "# TYPE voice_risk_offline_tasks gauge\n";
+        for (const auto &[k, v] : m.at("offline_tasks").items())
+            body += "voice_risk_offline_tasks{status=\"" + k + "\"} " + v.dump() + "\n";
+        body += "# HELP voice_risk_call_labels_latest Latest call labels by customer_type\n";
+        body += "# TYPE voice_risk_call_labels_latest gauge\n";
+        for (const auto &[k, v] : m.at("call_labels_latest").items())
+            body += "voice_risk_call_labels_latest{customer_type=\"" + k + "\"} " + v.dump() + "\n";
+        body += "# HELP voice_risk_call_transcripts_total Distinct transcribed calls\n";
+        body += "# TYPE voice_risk_call_transcripts_total gauge\n";
+        body += "voice_risk_call_transcripts_total " + m.at("call_transcripts_total").dump() + "\n";
+        res.status = 200;
+        res.set_content(body, "text/plain; version=0.0.4; charset=utf-8");
+    });
 }
 
 void serveHttp() {

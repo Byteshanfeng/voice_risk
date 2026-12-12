@@ -375,4 +375,24 @@ Json Store::calls(const std::string &caller, const std::string &callee, const st
     }
     return result;
 }
+
+Json Store::metrics() {
+    Json tasks = {{"pending", 0}, {"leased", 0}, {"succeeded", 0}, {"failed", 0}};
+    for (const auto &row : rows("SELECT status, COUNT(*) FROM offline_tasks GROUP BY status")) {
+        if (!row.empty()) tasks[row[0]] = std::stoull(row[1]);
+    }
+    Json labels = {{"lending", 0}, {"gaming", 0}, {"both", 0}, {"other", 0}, {"unknown", 0}};
+    for (const auto &row : rows(
+             "SELECT COALESCE(l.customer_type, 'unknown'), COUNT(*) FROM call_labels l "
+             "WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE n.call_id=l.call_id AND n.result_version>l.result_version) "
+             "GROUP BY COALESCE(l.customer_type, 'unknown')")) {
+        if (!row.empty()) labels[row[0]] = std::stoull(row[1]);
+    }
+    uint64_t transcripts = 0;
+    auto tRows = rows("SELECT COUNT(DISTINCT call_id) FROM call_transcripts");
+    if (!tRows.empty() && !tRows[0].empty()) transcripts = std::stoull(tRows[0][0]);
+    return {{"offline_tasks", std::move(tasks)},
+            {"call_labels_latest", std::move(labels)},
+            {"call_transcripts_total", transcripts}};
+}
 } // namespace vr

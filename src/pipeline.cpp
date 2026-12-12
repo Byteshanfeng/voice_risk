@@ -101,11 +101,8 @@ Json normalizeScores(Json out) {
     return out;
 }
 
-Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
+TranscriptCall readCall(const Json &data) {
     const auto callId = data.at("call_id").get<std::string>();
-    ScopedLogContext context(callId);
-    PipelineStage stage{"label"};
-
     TranscriptCall call;
     call.call_id = callId;
     call.detected_language = data.value("detected_language", std::string("tl-PH"));
@@ -116,7 +113,6 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
         call.recording_duration_ms = data.at("duration_ms").get<int64_t>();
 
     const auto &rawSegments = data.at("segments");
-    bool hasUsableText = false;
     int nextId = 0;
     for (const auto &item : rawSegments) {
         Segment s;
@@ -128,20 +124,19 @@ Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
         s.speaker_role = item.value("speaker_role", std::string("unknown"));
         s.speaker_role_confidence = item.value("speaker_role_confidence", 0.0f);
         s.asr_confidence = item.value("asr_confidence", 1.0f);
-        if (isUsableTranscriptText(s.raw_text))
-            hasUsableText = true;
         call.segments.push_back(std::move(s));
     }
 
-    Json out;
-    int64_t llmMs = 0;
-    if (!hasUsableText) {
-        out = unavailableLabels(call.segments.empty() ? "empty_transcript" : "noise_only");
-    } else {
-        const auto llmStart = LogClock::now();
-        out = normalizeScores(inferWithLlm(call));
-        llmMs = timings.llmMs = elapsedMs(llmStart);
-    }
+    return call;
+}
+
+Json labelTranscriptMeasured(const Json &data, LabelTimings &timings) {
+    ScopedLogContext context(data.at("call_id").get<std::string>());
+    PipelineStage stage{"label"};
+    auto call = readCall(data);
+    const auto llmStart = LogClock::now();
+    Json out = normalizeScores(inferBatchResults({call}).front().take());
+    const auto llmMs = timings.llmMs = elapsedMs(llmStart);
     LOG_INFO_KV("pipeline", "labeling completed",
                 {{"stage", "label"},
                  {"outcome", "success"},
@@ -187,59 +182,40 @@ Json relabel(Store &store, const std::string &call, const std::string &id) {
 }
 
 std::vector<Json> relabelBatch(Store &store, const std::vector<std::string> &callIds) {
-    if (callIds.empty()) return {};
-    if (callIds.size() == 1) return {relabel(store, callIds[0])};
-
-    std::vector<Transcript> transcripts;
-    std::vector<TranscriptCall> calls;
-    transcripts.reserve(callIds.size());
-    calls.reserve(callIds.size());
-
-    for (const auto &cid : callIds) {
-        auto t = store.transcript(cid);
-        if (!t)
-            throw std::runtime_error("transcript not found: " + cid);
-        const auto &data = t->data;
-        TranscriptCall call;
-        call.call_id = data.at("call_id").get<std::string>();
-        call.detected_language = data.value("detected_language", std::string("tl-PH"));
-        call.call_time = data.value("call_time", int64_t{0});
-        if (call.call_time <= 0)
-            call.call_time = parseCallTimeFromText(call.call_id);
-        if (data.contains("duration_ms") && data.at("duration_ms").is_number_integer() && data.at("duration_ms") > 0)
-            call.recording_duration_ms = data.at("duration_ms").get<int64_t>();
-        int nextId = 0;
-        for (const auto &item : data.at("segments")) {
-            Segment s;
-            s.segment_id = item.value("segment_id", ++nextId);
-            s.raw_text = item.at("raw_text").get<std::string>();
-            s.start_ms = item.at("start_ms").get<int64_t>();
-            s.end_ms = item.at("end_ms").get<int64_t>();
-            s.speaker_id = item.at("speaker_id").get<std::string>();
-            s.speaker_role = item.value("speaker_role", std::string("unknown"));
-            s.speaker_role_confidence = item.value("speaker_role_confidence", 0.0f);
-            s.asr_confidence = item.value("asr_confidence", 1.0f);
-            call.segments.push_back(std::move(s));
-        }
-        transcripts.push_back(std::move(*t));
-        calls.push_back(std::move(call));
+    std::vector<PreparedRecording> prepared;
+    std::vector<PreparedRecording*> batch;
+    prepared.reserve(callIds.size());
+    for (const auto& id : callIds) {
+        auto t = store.transcript(id);
+        if (!t) throw std::runtime_error("transcript not found: " + id);
+        prepared.push_back({{id, "", t->caller, t->callee}, std::move(*t)});
+        batch.push_back(&prepared.back());
     }
-
-    const auto llmStart = LogClock::now();
-    auto rawLabels = inferBatchWithLlm(calls);
-    const auto llmMs = elapsedMs(llmStart);
-
+    prepareLabels(batch);
     std::vector<Json> saved;
-    saved.reserve(callIds.size());
-    for (size_t i = 0; i < callIds.size(); ++i) {
-        auto labels = normalizeScores(std::move(rawLabels[i]));
-        saved.push_back(store.saveLabels(callIds[i], transcripts[i], labels));
-    }
-    LOG_INFO_KV("pipeline", "relabel batch chunk completed",
-                {{"stage", "relabel_batch"},
-                 {"batch_size", callIds.size()},
-                 {"llm_ms", llmMs}});
+    for (const auto& item : prepared)
+        saved.push_back(finishRecording(store, item));
     return saved;
+}
+
+void prepareLabels(const std::vector<PreparedRecording*>& batch) {
+    std::vector<TranscriptCall> calls;
+    std::vector<PreparedRecording*> valid;
+    for (auto* item : batch) {
+        try {
+            calls.push_back(readCall(item->transcript.data));
+            valid.push_back(item);
+        } catch (...) {
+            item->prediction = LabelResult{nullptr, std::current_exception()};
+        }
+    }
+    const auto start = LogClock::now();
+    auto results = inferBatchResults(calls);
+    const auto ms = elapsedMs(start);
+    for (size_t i = 0; i < valid.size(); ++i) {
+        valid[i]->prediction = std::move(results.at(i));
+        valid[i]->batchMs = ms;
+    }
 }
 
 PreparedRecording prepareRecording(Store &store, Recording rec, const Task *task) {
@@ -343,8 +319,12 @@ Json finishRecording(Store &store, const PreparedRecording &prepared, const Task
     ScopedLogContext context(prepared.recording.call, task ? std::to_string(task->id) : "");
     PipelineStage stage{"finish"};
     LabelTimings timings;
-    auto labels = labelTranscriptMeasured(prepared.transcript.data, timings);
-    const auto labelsMs = elapsedMs(stage.start);
+    timings.llmMs = prepared.batchMs;
+    if (prepared.prediction && prepared.prediction->error)
+        std::rethrow_exception(prepared.prediction->error);
+    auto labels = prepared.prediction ? normalizeScores(prepared.prediction->labels)
+                                      : labelTranscriptMeasured(prepared.transcript.data, timings);
+    const auto labelsMs = prepared.batchMs + elapsedMs(stage.start);
     const auto saveStart = LogClock::now();
     auto result = store.saveLabels(prepared.recording.call, prepared.transcript, labels, task);
     LOG_INFO_KV("pipeline", "recording completed",
