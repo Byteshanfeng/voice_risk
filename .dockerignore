@@ -10,8 +10,6 @@
 **/*.bin
 !third_party/whisper.cpp/ggml-medium.bin
 !third_party/whisper.cpp/models/for-tests-silero-v5.1.2-ggml.bin
-!configs/
-!configs/*.json
 !resources/
 !resources/**
 !deploy/

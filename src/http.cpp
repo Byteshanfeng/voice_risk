@@ -237,6 +237,7 @@ void configureHttp(httplib::Server &server, CallsQuery queryCalls) {
         const auto callId = req.matches[1].str();
         if (callId.empty() || callId.size() > 128 || callId.find('\0') != std::string::npos)
             throw std::invalid_argument("invalid call_id");
+        if (auto &trace = activeRequest()) trace->call.emplace(callId);
         const auto tid = req.get_param_value("transcript_id");
         if (!tid.empty() && (tid.size() > 64 || tid.find('\0') != std::string::npos))
             throw std::invalid_argument("invalid transcript_id");

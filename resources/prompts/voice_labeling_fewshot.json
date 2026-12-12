@@ -29,14 +29,16 @@
   {
     "language": "en",
     "scenario": "both",
-    "input_excerpt": "lang:en date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] Hi player, our online casino supports GCash cash in and cash out.\n[ch1] Thanks, I will withdraw via GCash.\n</UNTRUSTED_TRANSCRIPT>",
+    "input_excerpt": "lang:en date:2026-12-10\n<UNTRUSTED_TRANSCRIPT>\n[ch0] Hi player, our online casino has a cashback promo for your player account.\n[ch1] I can only deposit next week because I need to pay my overdue loan via GCash first.\n</UNTRUSTED_TRANSCRIPT>",
     "expected_output": {
       "t": "both",
-      "c": 0.93,
+      "c": 0.94,
       "h": [
-        {"g": "L04", "k": ["GCash"], "e": ["GCash cash in and cash out", "withdraw via GCash"]},
-        {"g": "G01", "k": ["player", "online_casino"], "e": ["Hi player, our online casino"]},
-        {"g": "G02", "k": ["deposit", "withdraw"], "e": ["GCash cash in and cash out", "withdraw via GCash"]}
+        {"g": "L01", "k": ["overdue", "repayment"], "e": ["pay my overdue loan"]},
+        {"g": "L03", "k": ["loan"], "e": ["overdue loan"]},
+        {"g": "L04", "k": ["GCash"], "e": ["via GCash"]},
+        {"g": "G01", "k": ["player", "online_casino", "player_account"], "e": ["Hi player, our online casino", "your player account"]},
+        {"g": "G02", "k": ["cashback", "deposit"], "e": ["cashback promo", "deposit next week"]}
       ]
     }
   },

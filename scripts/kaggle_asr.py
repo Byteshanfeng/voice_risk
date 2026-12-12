@@ -66,7 +66,7 @@ def main(bundle, work):
         with log.open("w") as errors:
             result = subprocess.run([str(build / "voice_risk_asr"), str(artifacts)], input=payload,
                                     text=True, stdout=subprocess.DEVNULL, stderr=errors,
-                                    env=dict(options, CUDA_VISIBLE_DEVICES=gpu))
+                                    env=dict(options, CUDA_VISIBLE_DEVICES=gpu, LOG_LEVEL="DEBUG"))
         trace = log.read_text()
         if "whisper_backend_init_gpu: using CUDA" not in trace:
             raise RuntimeError(f"Whisper did not confirm a GPU backend for T4 {gpu}. See {log.name}.")

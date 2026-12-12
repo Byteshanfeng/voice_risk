@@ -59,14 +59,14 @@ curl -fsS -H "Authorization: Bearer $HTTP_API_KEY" "http://127.0.0.1:18090/api/v
 Scrape `GET /api/v1/metrics` (with `Authorization: Bearer <HTTP_API_KEY>` or `X-API-Key`):
 
 - **Queue backlog**: alert when `voice_risk_offline_tasks{status="pending"}` grows continuously or `status="failed"` increases.
-- **Process/DB health**: alert on `/health` non-200 or `db_ok == 0`.
-- **Logs (`LOG_FORMAT=json`)**: track `outcome=error`, `asr_ms` P95, `llm_ms` P95, and `tokens_per_call`.
+- **Process/DB health**: alert on `/health` non-200 or `/api/v1/metrics` returning HTTP 500 (DB failure).
+- **Logs (`LOG_FORMAT=json`)**: track `outcome=failure` / `level=ERROR`, `asr_ms` P95, `llm_ms` P95, and `tokens_per_call`.
 
 ---
 
 ## 5. Canary Rollout (Recommended 3–5 Days)
 
-1. Route **500–1,000 calls/day** into `POST /api/v1/tasks` (or `offline-worker`).
+1. Route **500–1,000 calls/day** into `POST /api/v1/recordings/ready` (or `offline-worker`).
 2. Monitor `/api/v1/metrics` failure rate (< 1%), P95 latency, and daily LLM token spend.
 3. Sample **100 calls** from `call_transcripts` + `call_labels` after 48h to confirm no domain drift.
 4. Ramp to full traffic once stable.

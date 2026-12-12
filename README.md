@@ -67,7 +67,7 @@ test -f .env || install -m 600 .env.example .env
 mkdir -p recordings
 ```
 
-- 首次启动前，在 `.env` 设置独立的 `MYSQL_PASSWORD`。Compose 自动将应用连接到 `mysql:3306`，数据库端口仅供容器访问。已有数据卷会沿用初始化时的账号和密码。
+- 首次启动前，在 `.env` 设置独立的 `MYSQL_PASSWORD` 和强随机 `HTTP_API_KEY`（可用 `openssl rand -hex 32` 生成；`compose.yaml` 强制要求两项非空）。Compose 自动将应用连接到 `mysql:3306`，数据库端口仅供容器访问。已有数据卷会沿用初始化时的账号和密码。
 - 从源码构建前，将 Whisper Medium 权重放到 `third_party/whisper.cpp/ggml-medium.bin`。该文件约 1.4 GiB，未纳入 Git。构建会将它复制到镜像内的 `/models/ggml-medium.bin`，同时打包 VAD 模型、提示词与标签结构文件。更换内置权重后需要重新构建镜像。
 - Compose 固定使用镜像内的权重。宿主机上的 `WHISPER_MODEL_PATH` 仅供直接运行本地程序使用。`RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。
 - 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音，设置 `S3_ENABLED=0`，并确保已配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。
@@ -117,11 +117,11 @@ docker compose logs --tail=50 worker
 | `relabel <call_id> [transcript_id]` | 从 MySQL 分段转写重标。省略指纹时使用最新转写。每次重标新增标签版本。 |
 | `relabel-batch <call_id_file>` | 按文件中的 `call_id` 列表以 `LABEL_WORKERS` 并发批量重标（复用进程内转写缓存与 HTTP 长连接）。 |
 | `http` | 启动 HTTP 接口，监听地址和端口由 `HTTP_HOST` 和 `HTTP_PORT` 设置。 |
-| `offline-once` / `offline-worker` | 领取一条任务或持续处理。任务租期为 5 分钟，处理中每分钟续租。失败后间隔 5 秒重试，最多尝试三次。 |
+| `offline-once` / `offline-worker` | 领取一条任务或持续处理。任务租期由 `OFFLINE_LEASE_SECONDS` 控制（默认 600 秒 / 10 分钟，范围 60..3600），心跳按租期动态续租（`clamp(lease/3, 10, 60)` 秒）。失败后间隔 5 秒重试，最多尝试三次。 |
 
 录音按实际文件头识别。版本 3 的分包 REC（文件头为 `FF FF 00 03`）在 worker 内按方向还原音轨，支持 PCMU、PCMA 和 G.729，保留两侧起始偏移和缺包间隔。未知的 RTP 编码会返回错误。以 `.rec` 命名的普通音频仍交由 FFmpeg 探测。
 
-多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
+多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。
 
 统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容所有 OpenAI Chat Completions 接口，支持 DashScope `qwen-plus`/`qwen-turbo`/`qwen-flash` 以及 DeepSeek `deepseek-chat` / `workbuddy-ai/deepseek-v4.1-flash` 等模型），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 512 tokens、可重试错误及偶发 JSON 格式异常自动重试 2 次；若最终失败则报错进入队列重试，不静默写假标签。
 
@@ -175,9 +175,9 @@ python3 <挂载目录>/kaggle_asr.py <挂载目录> /kaggle/working
 
 查询参数中的加号应编码为 `%2B`。远程任务可使用桶内对象键、`s3://bucket/key` 或 `oss://bucket/key`，配置 `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET_AUDIO`、`S3_ACCESS_KEY` 和 `S3_SECRET_KEY`。URI 中的桶必须符合 S3 命名规则；默认只允许下载 `S3_BUCKET_AUDIO` 中的对象，跨桶需要显式设置 `S3_ALLOW_CROSS_BUCKET=1`。HTTP 路径拒绝控制字符、`#`、`?` 和目录穿越。
 
-`S3_ADDRESSING_STYLE=auto` 对 Alibaba Cloud OSS（`*.aliyuncs.com`）和已带桶名前缀的端点采用虚拟主机寻址，其他端点（例如 MinIO）采用路径寻址。也可显式指定 `virtual` 或 `path`。例如 OSS 可设置 `S3_ENDPOINT=https://oss-ap-southeast-6.aliyuncs.com`、`S3_BUCKET_AUDIO=kunshi`、`S3_REGION=ap-southeast-6`，请求发往 `https://kunshi.oss-ap-southeast-6.aliyuncs.com/key`；已含桶名前缀的端点不会重复添加桶名。端点须支持 AWS SigV4 GET/PUT。路径模式保留端点的基础路径。
+`S3_ADDRESSING_STYLE=auto` 对 Alibaba Cloud OSS（`*.aliyuncs.com`）和已带桶名前缀的端点采用虚拟主机寻址，其他端点（例如 MinIO）采用路径寻址。也可显式指定 `virtual` 或 `path`。例如 OSS 可设置 `S3_ENDPOINT=https://oss-ap-southeast-6.aliyuncs.com`、`S3_BUCKET_AUDIO=my-audio-bucket`、`S3_REGION=ap-southeast-6`，请求发往 `https://my-audio-bucket.oss-ap-southeast-6.aliyuncs.com/key`；已含桶名前缀的端点不会重复添加桶名。端点须支持 AWS SigV4 GET/PUT。路径模式保留端点的基础路径。
 
-下载默认上限为 256 MiB（`S3_MAX_DOWNLOAD_BYTES=268435456`），`S3_TIMEOUT_SECONDS` 默认 30 秒，`S3_CA_BUNDLE` 可指定自定义 CA 文件，TLS 验证始终开启。FFmpeg 和 FFprobe 每次调用受 `FFMPEG_TIMEOUT_SECONDS` 限制（默认 120 秒，范围 5..3600）；超时会强制结束并回收子进程。API 收到 SIGINT/SIGTERM 后停止接收请求并等待 HTTP 工作线程退出，Compose 为 worker 保留 5 分钟完成在途任务。
+下载默认上限为 256 MiB（`S3_MAX_DOWNLOAD_BYTES=268435456`），`S3_TIMEOUT_SECONDS` 代码默认 30 秒（`.env.example` 推荐生产设为 60 秒），`S3_CA_BUNDLE` 可指定自定义 CA 文件，TLS 验证始终开启。FFmpeg 和 FFprobe 每次调用受 `FFMPEG_TIMEOUT_SECONDS` 限制（默认 120 秒，范围 5..3600）；超时会强制结束并回收子进程。API 收到 SIGINT/SIGTERM 后停止接收请求并等待 HTTP 工作线程退出，Compose 为 worker 保留 10 分钟（`stop_grace_period: 10m`）完成在途任务。
 
 ## 批量标注和评估
 

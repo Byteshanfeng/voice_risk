@@ -1,10 +1,13 @@
 #include "packet_recording.h"
+#include "env_utils.h"
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <fcntl.h>
 #include <fstream>
 #include <signal.h>
 #include <stdexcept>
@@ -22,27 +25,43 @@ constexpr uint32_t sampleRate = 8000;
 // Cap unpacked .rec duration at 4 hours (8kHz) to prevent multi-GB sparse-write amplification DoS.
 constexpr uint64_t maxSamples = uint64_t(sampleRate) * 3600 * 4;
 
-int runFfmpegNoShell(const std::vector<std::string> &args, int timeoutSec = 60) {
+int runFfmpegNoShell(const std::vector<std::string> &args, int timeoutSec = 0) {
+    if (args.empty()) return -1;
+    if (timeoutSec <= 0) timeoutSec = env::boundedInt("FFMPEG_TIMEOUT_SECONDS", 120, 5, 3600);
+    // Construct argv before fork() so the child never calls async-signal-unsafe malloc().
+    std::vector<char *> argv;
+    argv.reserve(args.size() + 1);
+    for (const auto &a : args) argv.push_back(const_cast<char *>(a.c_str()));
+    argv.push_back(nullptr);
+
     pid_t pid = ::fork();
     if (pid < 0) return -1;
     if (pid == 0) {
         ::setpgid(0, 0);
-        std::vector<char *> argv;
-        argv.reserve(args.size() + 1);
-        for (const auto &a : args) argv.push_back(const_cast<char *>(a.c_str()));
-        argv.push_back(nullptr);
+        int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDIN_FILENO);
+            ::dup2(devnull, STDOUT_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO) ::close(devnull);
+        }
         ::execvp(argv[0], argv.data());
         ::_exit(127);
     }
+    ::setpgid(pid, pid);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSec);
     int status = 0;
     for (;;) {
         pid_t r = ::waitpid(pid, &status, WNOHANG);
         if (r == pid) return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
-        if (r < 0) return -1;
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
         if (std::chrono::steady_clock::now() >= deadline) {
             ::kill(-pid, SIGKILL);
-            ::waitpid(pid, &status, 0);
+            ::kill(pid, SIGKILL);
+            while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
             return -1;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -64,12 +83,6 @@ uint64_t le64(const uint8_t *p) {
 void little(std::ostream &out, uint32_t n, unsigned bytes) {
     for (unsigned i = 0; i < bytes; ++i)
         out.put(static_cast<char>(n >> (i * 8)));
-}
-std::string quotePath(const fs::path &p) {
-    std::string quoted = "'";
-    for (auto c : p.string())
-        quoted += c == '\'' ? "'\\''" : std::string(1, c);
-    return quoted + "'";
 }
 
 struct Packet {

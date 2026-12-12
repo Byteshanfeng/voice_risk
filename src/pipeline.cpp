@@ -354,9 +354,11 @@ struct TaskHeartbeat::Impl {
         : task(std::move(claimed)),
           thread([this](std::stop_token stop) {
               ScopedLogContext context(task.recording.call, std::to_string(task.id));
+              const int leaseSec = env::boundedInt("OFFLINE_LEASE_SECONDS", 600, 60, 3600);
+              const auto renewInterval = std::chrono::seconds(std::clamp(leaseSec / 3, 10, 60));
               std::unique_lock lock(mutex);
               while (!stop.stop_requested()) {
-                  timer.wait_for(lock, stop, std::chrono::minutes(1), [] { return false; });
+                  timer.wait_for(lock, stop, renewInterval, [] { return false; });
                   if (stop.stop_requested())
                       break;
                   try {

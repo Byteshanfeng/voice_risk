@@ -9,13 +9,15 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
 int main(int argc, char** argv) {
-    vr::configureLoggerFromEnv();
-    vr::WhisperLogScope whisperLogs;
-    // One process per CUDA device reuses the Whisper model across all input lines.
-    if (argc != 2 || !fs::is_directory(argv[1])) {
-        LOG_ERROR("asr", "usage: voice_risk_asr <artifact-directory> < manifest.jsonl");
-        return 2;
-    }
+    try {
+        vr::configureLoggerFromEnv();
+        vr::WhisperLogScope whisperLogs;
+        // One process per CUDA device reuses the Whisper model across all input lines.
+        std::error_code dirEc;
+        if (argc != 2 || !fs::is_directory(argv[1], dirEc) || dirEc) {
+            LOG_ERROR("asr", "usage: voice_risk_asr <artifact-directory> < manifest.jsonl");
+            return 2;
+        }
     const auto cfg = vr::whisperConfigFromEnv();
     std::string line;
     bool failed = false;
@@ -63,4 +65,8 @@ int main(int argc, char** argv) {
         }
     }
     return failed ? 1 : 0;
+    } catch (const std::exception& e) {
+        LOG_ERROR("asr", std::string("fatal error: ") + e.what());
+        return 1;
+    }
 }

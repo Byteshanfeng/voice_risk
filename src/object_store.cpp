@@ -373,7 +373,17 @@ struct TransferLog {
 
 bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
     const auto cfg = objectStoreConfigFromEnv();
+    if (!cfg.enabled)
+        return false;
+    if (cfg.endpoint.empty() || cfg.accessKeyId.empty() || cfg.secretAccessKey.empty()) {
+        LOG_WARN("object_store", "downloadAudio: S3 not configured");
+        return false;
+    }
     const auto target = resolveS3RequestTarget(cfg, cfg.bucketAudio, objectKey);
+    if (target.bucket.empty()) {
+        LOG_WARN("object_store", "downloadAudio: S3 bucket not configured");
+        return false;
+    }
     if ((objectKey.starts_with("s3://") || objectKey.starts_with("oss://")) &&
         env::envOrDef("S3_ALLOW_CROSS_BUCKET", "0") != "1" &&
         !cfg.bucketAudio.empty() && target.bucket != cfg.bucketAudio) {
@@ -387,13 +397,6 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
     if (error == std::errc{} && end == rawLimit.data() + rawLimit.size() && parsedLimit > 0)
         maxDownloadBytes = parsedLimit;
     TransferLog transfer("download", target);
-    if (!cfg.enabled)
-        return false;
-    if (cfg.endpoint.empty() || cfg.accessKeyId.empty() || cfg.secretAccessKey.empty() ||
-        target.bucket.empty()) {
-        LOG_WARN("object_store", "downloadAudio: S3 not configured");
-        return false;
-    }
 
     std::string payloadHash = sha256Hex(reinterpret_cast<const unsigned char*>(""), 0);
     const std::string caBundle = env::envOrDef("S3_CA_BUNDLE", "");
@@ -495,7 +498,17 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
 
 bool uploadObject(const std::string& objectKey, const std::string& localPath) {
     const auto cfg = objectStoreConfigFromEnv();
+    if (!cfg.enabled)
+        return false;
+    if (cfg.endpoint.empty() || cfg.accessKeyId.empty() || cfg.secretAccessKey.empty()) {
+        LOG_WARN("object_store", "uploadObject: S3 not configured");
+        return false;
+    }
     const auto target = resolveS3RequestTarget(cfg, cfg.bucketAudio, objectKey);
+    if (target.bucket.empty()) {
+        LOG_WARN("object_store", "uploadObject: S3 bucket not configured");
+        return false;
+    }
     if ((objectKey.starts_with("s3://") || objectKey.starts_with("oss://")) &&
         env::envOrDef("S3_ALLOW_CROSS_BUCKET", "0") != "1" &&
         !cfg.bucketAudio.empty() && target.bucket != cfg.bucketAudio) {
@@ -503,12 +516,6 @@ bool uploadObject(const std::string& objectKey, const std::string& localPath) {
         return false;
     }
     TransferLog transfer("upload", target);
-    if (!cfg.enabled)
-        return false;
-    if (cfg.endpoint.empty() || cfg.accessKeyId.empty() || cfg.secretAccessKey.empty() || target.bucket.empty()) {
-        LOG_WARN("object_store", "uploadObject: S3 not configured");
-        return false;
-    }
     std::string payloadHash;
     uint64_t fileBytes = 0;
     if (!sha256FileHex(localPath, payloadHash, fileBytes) ||

@@ -833,13 +833,33 @@ struct TranscriptLruCache {
                     const std::string tmp = cacheFile + ".tmp." + std::to_string(::getpid());
                     int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
                     if (fd >= 0) {
-                        for (auto rit = snapshot.rbegin(); rit != snapshot.rend(); ++rit) {
+                        bool writeOk = true;
+                        for (auto rit = snapshot.rbegin(); rit != snapshot.rend() && writeOk; ++rit) {
                             const std::string row = nlohmann::json{{"k", rit->first}, {"v", rit->second}}.dump() + '\n';
-                            if (::write(fd, row.data(), row.size()) < 0) break;
+                            size_t off = 0;
+                            while (off < row.size()) {
+                                const ssize_t n = ::write(fd, row.data() + off, row.size() - off);
+                                if (n < 0) {
+                                    if (errno == EINTR) continue;
+                                    writeOk = false;
+                                    break;
+                                }
+                                if (n == 0) { writeOk = false; break; }
+                                off += static_cast<size_t>(n);
+                            }
                         }
-                        ::close(fd);
+                        if (::close(fd) != 0) writeOk = false;
                         std::error_code ec;
-                        std::filesystem::rename(tmp, cacheFile, ec);
+                        if (writeOk) {
+                            std::filesystem::rename(tmp, cacheFile, ec);
+                            if (ec) {
+                                std::filesystem::remove(tmp, ec);
+                                LOG_WARN("dashscope", "failed to rename compacted LLM cache file");
+                            }
+                        } else {
+                            std::filesystem::remove(tmp, ec);
+                            LOG_WARN("dashscope", "failed to write compacted LLM cache file");
+                        }
                     }
                 } else {
                     int fd = ::open(cacheFile.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
@@ -1191,7 +1211,7 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
     const int batchLimit = env::boundedInt("DASHSCOPE_BATCH_MAX_BYTES", 6000, 512, 100000);
     const std::string batchInstruction =
         "\n\nBATCH MODE: Classify each <CALL> independently. Use only its own verbatim evidence. "
-        "Check all groups independently, including L04 payment channels in gaming calls. "
+        "Follow the exact group and customer_type rules from the system prompt. "
         "Return only {\"results\":[{\"id\":0,\"t\":...,\"c\":...,\"h\":[...]}, ...]} "
         "with one entry per integer id in input order.";
     const auto policy = Json::array({"labels-v2", base, model, escalate, threshold,

@@ -52,17 +52,9 @@ WhisperConfig whisperConfigFromEnv() {
     cfg.bestOf = env::boundedInt("WHISPER_BEST_OF", 1, 1, 16);
     // 默认留空以避免 Whisper 在静音/噪声段将 initial_prompt 中的品牌词产生幻觉输出。
     cfg.initialPrompt = env::envOrDef("WHISPER_INITIAL_PROMPT", "");
-    try {
-        cfg.wordTimestamps = std::stoi(env::envOrDef("WHISPER_WORD_TIMESTAMPS", "1")) != 0;
-    } catch (...) {
-        cfg.wordTimestamps = true;
-    }
+    cfg.wordTimestamps = env::envFlag("WHISPER_WORD_TIMESTAMPS", true);
     // TSD §2: VAD——生产环境默认启用
-    try {
-        cfg.enableVad = std::stoi(env::envOrDef("VAD_ENABLED", "1")) != 0;
-    } catch (...) {
-        cfg.enableVad = true;
-    }
+    cfg.enableVad = env::envFlag("VAD_ENABLED", true);
     try {
         const auto threshold = env::envOrDef("VAD_THRESHOLD", "0.5");
         size_t parsed = 0;

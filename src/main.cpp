@@ -100,11 +100,11 @@ std::unique_ptr<LabelStage> makeLabelStage(int workers, int size, LabelOutput& o
             catch (const SqlError& e) { message = e.what(); labelStore().reset(); }
             catch (const std::exception& e) { message = e.what(); }
             catch (...) {}
+            item.heartbeat.reset();
             if (item.task) {
                 try { failTask(ensureLabelStore(), *item.task, message); }
                 catch (const std::exception& e) { message += "; task failure persistence: " + std::string(e.what()); }
             }
-            item.heartbeat.reset();
             output.emitError(item.sequence, item.prepared.recording.path, message);
         }, size, wait, [](std::vector<LabelWork>& items) {
             std::vector<PreparedRecording*> batch;
@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
                         {{"mode", mode}, {"total", files.size()}, {"succeeded", attempted - output.failures()},
                          {"failed", output.failures()}, {"unprocessed", files.size() - attempted},
                          {"total_ms", elapsedMs(started)}});
-            return output.failed() ? 1 : 0;
+            return output.failed() || stopWorker.load(std::memory_order_relaxed) || attempted < files.size() ? 1 : 0;
         } else if (mode == "relabel" && (argc == 3 || argc == 4)) {
             Store db;
             std::cout << relabel(db, argv[2], argc == 4 ? argv[3] : "").dump(2) << '\n';
@@ -252,6 +252,7 @@ int main(int argc, char **argv) {
                                 if (!stage->push({std::move(prepared), *task, heartbeat}))
                                     throw std::runtime_error("label queue closed before handoff");
                             } catch (const SqlError& e) {
+                                heartbeat.reset();
                                 db.reset();
                                 try {
                                     db.emplace();
@@ -261,6 +262,7 @@ int main(int argc, char **argv) {
                                 }
                                 throw;
                             } catch (const std::exception& e) {
+                                heartbeat.reset();
                                 failTask(*db, *task, e.what());
                                 throw;
                             }
