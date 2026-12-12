@@ -62,8 +62,8 @@ mkdir -p recordings
 ```
 
 - 首次启动前，在 `.env` 设置独立的 `MYSQL_PASSWORD`。Compose 自动将应用连接到 `mysql:3306`，数据库端口仅供容器访问。已有数据卷会沿用初始化时的账号和密码。
-- 将 Whisper Medium 权重放在 `WHISPER_MODEL_PATH` 指向的宿主机文件路径。模型和 `RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。镜像内已包含 VAD 模型、提示词、标签结构和规则文件。
-- 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音并使用规则打标，设置 `S3_ENABLED=0` 和 `ENABLE_LLM=0`。
+- 将 Whisper Medium 权重放在 `WHISPER_MODEL_PATH` 指向的宿主机文件路径。模型和 `RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。镜像内已包含 VAD 模型、提示词与标签结构文件。
+- 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音，设置 `S3_ENABLED=0`，并确保已配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。
 
 ```sh
 docker compose up -d --build
