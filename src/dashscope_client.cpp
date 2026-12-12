@@ -664,9 +664,30 @@ static std::string compactTranscriptBody(const TranscriptCall& call) {
     std::string body = oss.str();
     const int maxChars = env::boundedInt("DASHSCOPE_MAX_TRANSCRIPT_CHARS", 6000, 200, 100000);
     if (body.size() > static_cast<size_t>(maxChars)) {
-        const size_t headLen = static_cast<size_t>(maxChars) * 6 / 10;
-        const size_t tailLen = static_cast<size_t>(maxChars) - headLen;
-        body = utf8SafePrefix(body, headLen) + "\n...[truncated]...\n" + utf8SafeSuffix(body, tailLen);
+        const size_t headLen = static_cast<size_t>(maxChars) * 45 / 100;
+        const size_t tailLen = static_cast<size_t>(maxChars) * 40 / 100;
+        const size_t midBudget = static_cast<size_t>(maxChars) - headLen - tailLen;
+
+        // Preserve high-signal middle lines (L02 legal/credit, G01/G02 gaming, L04 payment) before truncating.
+        static const std::regex kMidSignalRe(
+            R"(credit|accredited|cic\b|legal|notice|letter|blacklist|re-?loan|casino|bingo|jili|arena|bonus|rebate|gcash|maya|bpi|7-?eleven|shopeepay)",
+            std::regex_constants::icase);
+        std::string head = utf8SafePrefix(body, headLen);
+        std::string tail = utf8SafeSuffix(body, tailLen);
+        std::string midSnippets;
+        if (body.size() > head.size() + tail.size() && midBudget > 64) {
+            std::istringstream midIn(body.substr(head.size(), body.size() - head.size() - tail.size()));
+            std::string line;
+            while (std::getline(midIn, line)) {
+                if (line.empty() || !std::regex_search(line, kMidSignalRe)) continue;
+                if (midSnippets.size() + line.size() + 1 > midBudget) break;
+                if (!midSnippets.empty()) midSnippets += '\n';
+                midSnippets += line;
+            }
+        }
+        body = head + "\n...[truncated]...\n";
+        if (!midSnippets.empty()) body += midSnippets + "\n...[truncated]...\n";
+        body += tail;
     }
     return body;
 }
