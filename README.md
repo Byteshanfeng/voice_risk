@@ -115,14 +115,14 @@ docker compose logs --tail=50 worker
 
 多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
 
-统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容 OpenAI Chat Completions 接口），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 512 tokens、可重试错误及偶发 JSON 格式异常自动重试 2 次；若最终失败则报错进入队列重试，不静默写假标签。
+统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容所有 OpenAI Chat Completions 接口，支持 DashScope `qwen-plus`/`qwen-turbo`/`qwen-flash` 以及 DeepSeek `deepseek-chat` / `workbuddy-ai/deepseek-v4.1-flash` 等模型），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 512 tokens、可重试错误及偶发 JSON 格式异常自动重试 2 次；若最终失败则报错进入队列重试，不静默写假标签。
 
 ### 省 Token 优化机制（已内置，按环境变量可调）
-1. **紧凑输出协议 + 服务端还原**：模型仅输出命中组 `{"t","c","h":[...]}`（未命中仅约 15 tokens），由 C++ 确定性展开为完整 6 组 JSON 落库。
-2. **极简 Prompt + 行式对话合并 + 长文本截断**：固定系统提示词（利于服务端 Prompt Caching）、默认 `DASHSCOPE_FEWSHOT_COUNT=0`、合并同声道碎片、超长转写按 `DASHSCOPE_MAX_TRANSCRIPT_CHARS=6000` 头尾截断。
-3. **关闭思考链（`DASHSCOPE_DISABLE_THINKING=1`）**：对支持 `enable_thinking` 的推理模型关闭隐藏思考，大幅降低 `completion_tokens` 与延迟。
-4. **转写内容 SHA-256 缓存（`LLM_TRANSCRIPT_CACHE=1`）**：空/纯静音转写直接判 `unavailable`（0 Token），重复语音信箱/播报命中进程内 LRU 缓存（0 Token）。
-5. **模型分层升级（`DASHSCOPE_ESCALATE_MODEL` / `DASHSCOPE_ESCALATE_THRESHOLD=0.70`）**：默认用轻量快模型处理 95%+ 明确通话，仅低置信度边界通话自动升级强模型复核。
+1. **紧凑输出协议 + 服务端还原**：模型仅输出命中组 `{"t","c","h":[...]}`（未命中仅约 15 tokens），由 C++ 确定性展开为完整 6 组 JSON 落库，并强制做 6 组规范词白名单映射与 `到期` 双组同步。
+2. **多通打包批量推理（`DASHSCOPE_BATCH_SIZE`）**：在 `relabel-batch` 中设为 `5`–`10` 可将多通通话打包到单次请求共享系统提示词，单通输入可再降 ~60%，缺失条目自动单通兜底。
+3. **极简 Prompt + 行式对话合并 + 智能长文本截断**：固定系统提示词（利于服务端 Prompt Caching）、默认 `DASHSCOPE_FEWSHOT_COUNT=0`、合并同声道碎片、超长转写按 `DASHSCOPE_MAX_TRANSCRIPT_CHARS=6000` 保留头尾及中段高价值线索行。
+4. **空音/纯寒暄 0-Token 短路 + 持久化缓存**：空/纯静音转写直接判 `unavailable`，极短纯寒暄（`LLM_SKIP_TRIVIAL_GREETING=1`）直接判 `unknown`，重复转写命中 SHA-256 内存/磁盘缓存（`LLM_TRANSCRIPT_CACHE=1` / `LLM_CACHE_FILE`），均为 0 Token。
+5. **关闭思考链（`DASHSCOPE_DISABLE_THINKING=1`）与模型分层升级（`DASHSCOPE_ESCALATE_MODEL`）**：对支持关闭思考的模型可大幅降低 `completion_tokens` 与延迟；低置信度边界通话可自动升级至强模型或 DeepSeek 二次复核。
 
 ```sh
 ./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"
