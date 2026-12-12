@@ -4,7 +4,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
-#include <optional>
+#include <algorithm>
 #include <exception>
 #include <stdexcept>
 #include <thread>
@@ -21,8 +21,12 @@ template <class T> class BoundedStage {
   public:
     using Handler = std::function<void(T&)>;
     using OnError = std::function<void(T&, std::exception_ptr)>;
-    BoundedStage(size_t workers, size_t capacity, Handler handler, OnError error)
-        : capacity_(capacity), handler_(std::move(handler)), error_(std::move(error)) {
+    using Prepare = std::function<void(std::vector<T>&)>;
+    BoundedStage(size_t workers, size_t capacity, Handler handler, OnError error,
+                 size_t batchSize = 1, std::chrono::milliseconds wait = {}, Prepare prepare = {})
+        : capacity_(capacity), handler_(std::move(handler)), error_(std::move(error)),
+          batchSize_(std::clamp(batchSize, size_t{1}, std::max(capacity, size_t{1}))),
+          wait_(wait), prepare_(std::move(prepare)) {
         if (!workers || !capacity) throw std::invalid_argument("stage must have workers and capacity");
         try {
             for (size_t i = 0; i < workers; ++i) threads_.emplace_back([this] { consume(); });
@@ -49,7 +53,7 @@ template <class T> class BoundedStage {
         std::unique_lock lock(mutex_);
         writable_.wait(lock, [&] { return closed_ || queue_.size() < capacity_; });
         if (closed_) return false;
-        queue_.push_back(std::move(item));
+        queue_.push_back({std::move(item), std::chrono::steady_clock::now()});
         readable_.notify_one();
         return true;
     }
@@ -69,28 +73,42 @@ template <class T> class BoundedStage {
     }
 
   private:
+    void collect(std::vector<T>& items) {
+        // One collector at a time so idle workers cannot split a partial batch.
+        // The producer can still push, and other workers can process previous batches.
+        std::lock_guard collector(collector_);
+        std::unique_lock lock(mutex_);
+        readable_.wait(lock, [&] { return closed_ || !queue_.empty(); });
+        if (queue_.empty()) return;
+        const auto deadline = queue_.front().queuedAt + wait_;
+        readable_.wait_until(lock, deadline, [&] { return closed_ || queue_.size() >= batchSize_; });
+        while (!queue_.empty() && items.size() < batchSize_) {
+            items.push_back(std::move(queue_.front().item));
+            queue_.pop_front();
+        }
+        writable_.notify_one();
+    }
     void consume() noexcept {
+        std::vector<T> items;
+        items.reserve(batchSize_);
         while (true) {
-            std::optional<T> item;
-            {
-                std::unique_lock lock(mutex_);
-                readable_.wait(lock, [&] { return closed_ || !queue_.empty(); });
-                if (queue_.empty()) return;
-                item.emplace(std::move(queue_.front()));
-                queue_.pop_front();
-                writable_.notify_one();
-            }
-            try { handler_(*item); }
-            catch (...) {
-                auto error = std::current_exception();
-                {
-                    std::lock_guard lock(mutex_);
-                    if (!firstError_) firstError_ = error;
-                }
-                try { error_(*item, error); }
-                catch (...) {
-                    std::lock_guard lock(mutex_);
-                    if (!firstError_) firstError_ = std::current_exception();
+            items.clear();
+            collect(items);
+            if (items.empty()) return;
+            std::exception_ptr batchError;
+            try { if (prepare_ && items.size() > 1) prepare_(items); }
+            catch (...) { batchError = std::current_exception(); }
+            for (auto& item : items) {
+                try {
+                    if (batchError) std::rethrow_exception(batchError);
+                    handler_(item);
+                } catch (...) {
+                    auto error = std::current_exception();
+                    {
+                        std::lock_guard lock(mutex_);
+                        if (!firstError_) firstError_ = error;
+                    }
+                    try { error_(item, error); } catch (...) {}
                 }
             }
         }
@@ -100,7 +118,12 @@ template <class T> class BoundedStage {
     OnError error_;
     mutable std::mutex mutex_;
     std::condition_variable readable_, writable_;
-    std::deque<T> queue_;
+    size_t batchSize_;
+    std::chrono::milliseconds wait_;
+    Prepare prepare_;
+    std::mutex collector_;
+    struct Entry { T item; std::chrono::steady_clock::time_point queuedAt; };
+    std::deque<Entry> queue_;
     bool closed_ = false;
     std::exception_ptr firstError_;
     std::vector<std::thread> threads_;

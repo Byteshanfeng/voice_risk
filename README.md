@@ -14,11 +14,14 @@ ctest --test-dir build --output-on-failure
 
 程序读取项目根目录的 `.env`，已导出的环境变量优先。MySQL 默认连接 `127.0.0.1:3307` 的 `voice_risk_mvp`，用户名为 `voice_risk`。密码由 `MYSQL_PASSWORD` 提供。
 
-`offline-worker` 和 `batch` 使用 `LABEL_WORKERS` 个标签线程（默认 4，范围 1–32）；设为 1 时保持同步处理。ASR 串行运行，标签队列容量为线程数的两倍，最多同时持有 `3 * LABEL_WORKERS + 1` 条任务（队列、消费者和正在准备的录音）。每个标签线程独立持有数据库连接和 CURL 句柄。收到 SIGINT/SIGTERM 后停止领取新任务，完成已领取/已准备的任务并退出；任务在排队和打标签期间持续续租。批处理仍按文件名顺序输出 JSON。
+`offline-worker`、`batch` 和 `relabel-batch` 共用标签队列。标签线程数 W 由 `LABEL_WORKERS` 控制（默认 4，范围 1–32），每批上限 B 由 `DASHSCOPE_BATCH_SIZE` 控制（默认 5，范围 1–20）。队列容量为 `max(2*W, B)`，每个线程最多持有 B 条，生产者最多额外准备一条。ASR 串行运行，标签线程各自持有数据库连接和 CURL 句柄。W 和 B 同时为 1 时录音同步处理。收到 SIGINT/SIGTERM 后停止接收新任务并排空队列，排队与处理期间持续续租。`batch` 按文件名顺序输出 JSON。
 
-三项评分的权重、情绪映射、合规风险校准和 LLM 融合权重由 `configs/scoring_weights.json` 提供，可用 `SCORING_WEIGHTS_PATH` 指定其他文件。配置首次打分时加载；修改文件后重启进程，或在代码中调用 `loadScoringWeights(path, true)` 原子重载。相对路径依次从工作目录、可执行文件目录、可执行文件上级目录和编译时仓库目录查找；BSP 红线规则也共用此路径解析。文件缺失或格式无效时使用内置默认权重，格式无效会输出警告；缺省的配置项保留默认值。
+录音通过本地目录或远程 OSS/S3 接入后，先经 Whisper Medium 离线转写并将分段原文沉淀至 MySQL `call_transcripts` 表；随后不再经过旧规则引擎或规则融合层，统一直接调用 LLM 大模型输出完整结构化标签并落库至 `call_labels` 表（空转写或纯静音/噪声直接输出 `unavailable` 状态，不消耗模型调用）。
 
-评分使用客户参与比例、承诺和付款要素、证据密度、拒绝/困难/犹豫及情绪等信号的加权和，通过 `x / (1 + x)` 平滑保留差异。确认 PTP 的置信度和意愿分分别映射到配置的 `confirmed_min` 以上区间（默认 `0.72`、`0.75`），不直接赋固定高分。未核实联系按 `unverified_contact_scale` 衰减；无本人交互的无人/第三方联系两项分数为零。风险中的借款人意愿缺口仅对有效联系生效，合规和敌意信号仍可提高无效联系风险。内部特征不写入数据库，输出仍为原有 15 项核心标签。
+核心输出仅聚焦用户类型与 6 组关键词标签：
+- **客户类型**：`customer_type`（`lending` / `gaming` / `both` / `other` / `unknown`）、`customer_type_confidence`。
+- **借贷 / 游戏用户判断（`user_type`）**：`is_lending_user`、`is_gaming_user`、`classification_status`，以及借贷 4 组（`L01`–`L04`）与游戏 2 组（`G01`–`G02`）的命中状态、命中标准关键词与原文证据。
+- **查询过滤**：`GET /api/v1/calls` 支持 `caller_number`、`callee_number`、`call_id`、`customer_type`、`classification_status` 组合筛选。
 
 ## 结构化日志与可观测性
 
@@ -43,7 +46,7 @@ LOG_FILE=/var/log/voice-risk/worker.log LOG_MAX_BYTES=52428800 LOG_BACKUP_COUNT=
 
 日志包含 UTC 毫秒时间、级别、线程 ID、组件，以及当前线程的 `call_id`、`task_id`、`request_id`。`ScopedLogContext` 可嵌套并自动恢复上下文；跨线程交接后显式创建新 scope，任务心跳线程也设置自己的 scope。流水线记录下载、ASR（含段数与缓存命中）、规则、LLM、数据库保存与总耗时；完成日志的 `total_ms` 包含标签队列等待时间。LLM 回退和续租失败产生 WARN；worker 启停及优雅排空产生生命周期日志。
 
-HTTP 响应增加 `X-Request-Id`：长度 1–128、仅含字母、数字、点、下划线或短横线的传入 ID 原样回传，其余情况生成新 ID。访问日志记录 method、path、status、latency_ms 和 remote_addr；延迟统计至响应准备完成。访问日志不包含查询参数、请求/响应正文或认证头。存储日志仅记录去除 URL 用户信息、查询参数和片段后的 host/key，LLM 日志仅记录模型、状态码、尝试次数和耗时。不要在对象键或关联 ID 中放置凭据。
+HTTP 响应增加 `X-Request-Id`：长度 1–128、仅含字母、数字、点、下划线或短横线的传入 ID 原样回传，其余情况生成新 ID。访问日志记录 method、path、status、latency_ms 和 remote_addr；延迟统计至响应准备完成。访问日志不包含查询参数、请求/响应正文或认证头。存储日志仅记录去除 URL 用户信息、查询参数和片段后的 host/key，LLM 日志记录模型、状态码、尝试次数、耗时、批量大小及服务端返回的 Token 用量。不要在对象键或关联 ID 中放置凭据。
 
 日志边界会递归遮盖凭据字段、认证头文本和配置中已知的密钥值，包括 DASHSCOPE_API_KEY、S3_ACCESS_KEY、S3_SECRET_KEY、HTTP_API_KEY、MYSQL_PASSWORD 及 MinIO 兼容配置。文本与 JSON 均转义换行，避免消息破坏行边界；每条记录在同一互斥锁内写入并 flush。
 
@@ -59,8 +62,9 @@ mkdir -p recordings
 ```
 
 - 首次启动前，在 `.env` 设置独立的 `MYSQL_PASSWORD`。Compose 自动将应用连接到 `mysql:3306`，数据库端口仅供容器访问。已有数据卷会沿用初始化时的账号和密码。
-- 将 Whisper Medium 权重放在 `WHISPER_MODEL_PATH` 指向的宿主机文件路径。模型和 `RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。镜像内已包含 VAD 模型、提示词、标签结构和规则文件。
-- 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音并使用规则打标，设置 `S3_ENABLED=0` 和 `ENABLE_LLM=0`。
+- 从源码构建前，将 Whisper Medium 权重放到 `third_party/whisper.cpp/ggml-medium.bin`。该文件约 1.4 GiB，未纳入 Git。构建会将它复制到镜像内的 `/models/ggml-medium.bin`，同时打包 VAD 模型、提示词与标签结构文件。更换内置权重后需要重新构建镜像。
+- Compose 固定使用镜像内的权重。宿主机上的 `WHISPER_MODEL_PATH` 仅供直接运行本地程序使用。`RECORDINGS_DIR` 中的录音需要允许容器用户（UID 65532）读取。
+- 使用 DashScope 或 S3 时，在 `.env` 填写密钥和容器可访问的端点。如果仅处理本地录音，设置 `S3_ENABLED=0`，并确保已配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。
 
 ```sh
 docker compose up -d --build
@@ -77,10 +81,11 @@ docker buildx build --platform linux/amd64 -t voice-risk-mvp:local \
   --output type=docker,dest=/tmp/voice-risk-mvp.tar .
 ```
 
-将镜像包、`compose.yaml` 和 `.env.example` 复制到服务器同一目录，按上文准备 `.env`、权重和录音目录，再运行下列命令。MySQL 镜像会在首次启动时拉取。
+将镜像包、`compose.yaml` 和 `.env.example` 复制到服务器同一目录，按上文准备 `.env` 和录音目录。服务器无需单独部署 Whisper 权重。MySQL 镜像会在首次启动时拉取。
 
 ```sh
 docker load -i voice-risk-mvp.tar
+docker run --rm --entrypoint sh voice-risk-mvp:local -c 'test -r "$WHISPER_MODEL_PATH" && sha256sum "$WHISPER_MODEL_PATH"'
 docker compose up -d --no-build
 ```
 
@@ -104,6 +109,7 @@ docker compose logs --tail=50 worker
 | `run <audio> [call_id [caller_number [callee_number]]]` | 处理一个文件。默认通话 ID 为去掉最后一层扩展名的文件名。 |
 | `batch <directory>` | 扫描该目录中的五种录音格式，每通成功录音输出一行结果 JSON。 |
 | `relabel <call_id> [transcript_id]` | 从 MySQL 分段转写重标。省略指纹时使用最新转写。每次重标新增标签版本。 |
+| `relabel-batch <call_id_file>` | 按文件中的 `call_id` 列表以 `LABEL_WORKERS` 并发批量重标（复用进程内转写缓存与 HTTP 长连接）。 |
 | `http` | 启动 HTTP 接口，监听地址和端口由 `HTTP_HOST` 和 `HTTP_PORT` 设置。 |
 | `offline-once` / `offline-worker` | 领取一条任务或持续处理。任务租期为 5 分钟，处理中每分钟续租。失败后间隔 5 秒重试，最多尝试三次。 |
 
@@ -111,7 +117,29 @@ docker compose logs --tail=50 worker
 
 多声道录音按轨独立转写，过滤静音轨。打标时根据整轨的坐席话术及语音信箱提示推断角色。只有一轨有语音时，根据前后问答逐段识别。接口传入的通话时间或文件名中的菲律宾当地时间用来解析相对还款日期。
 
-启用大模型时配置 `ENABLE_LLM=1`、`DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`。本地配置默认通过 Magpie 网关 `http://127.0.0.1:3425/v1` 使用 `workbuddy-ai/hy4flash-free`，需要网关正在运行且密钥允许该模型；超时为 180 秒，输出上限为 16,384 tokens。修改 `.env` 后需重新启动常驻进程，新启动的命令会读取新配置。有效借款人、第三方及至少两段实质性客户发言的身份不明通话均调用模型，调用失败时采用规则结果。融合权重由 `configs/scoring_weights.json` 按字段配置（默认模型 0.70）。`llm_used` 表示该版标签是否采用了模型结果。
+统一由大模型执行打标，需配置 `DASHSCOPE_BASE_URL`、`DASHSCOPE_MODEL` 和 `DASHSCOPE_API_KEY`（兼容所有 OpenAI Chat Completions 接口，支持 DashScope `qwen-plus`/`qwen-turbo`/`qwen-flash` 以及 DeepSeek `deepseek-chat` / `workbuddy-ai/deepseek-v4.1-flash` 等模型），系统提示词、Few-shot 示例与输出 Schema 分别位于 `resources/prompts/voice_labeling_system_prompt.txt`、`resources/prompts/voice_labeling_fewshot.json` 与 `resources/schemas/voice_risk_label_schema.json`。默认超时 60 秒、最大输出 512 tokens、可重试错误及偶发 JSON 格式异常自动重试 2 次；若最终失败则报错进入队列重试，不静默写假标签。
+
+### 省 Token 优化机制（已内置，按环境变量可调）
+1. **紧凑输出协议 + 服务端还原**：模型仅输出命中组 `{"t","c","h":[...]}`（未命中仅约 15 tokens），由 C++ 确定性展开为完整 6 组 JSON 落库，并强制做 6 组规范词白名单映射与 `到期` 双组同步。
+2. **多通合并**。三个批处理入口共享系统提示词。首条入队满 `DASHSCOPE_BATCH_WAIT_MS`（默认 2000 毫秒）或队列关闭即发送未满批次。合并后的用户消息受 `DASHSCOPE_BATCH_MAX_BYTES`（默认 6000 字节）约束。单条消息超过该值一半、含 CALL 标记、使用完整 Schema 或附带示例时按单通处理。此限制只决定分批，不缩短转写。
+3. **极简 Prompt + 行式对话合并 + 智能长文本截断**：固定系统提示词（利于服务端 Prompt Caching）、默认 `DASHSCOPE_FEWSHOT_COUNT=0`、合并同声道碎片、超长转写按 `DASHSCOPE_MAX_TRANSCRIPT_CHARS=6000` 保留头尾及中段高价值线索行。
+4. **空音/纯寒暄 0-Token 短路 + 持久化缓存**：空/纯静音转写直接判 `unavailable`，极短纯寒暄（`LLM_SKIP_TRIVIAL_GREETING=1`）直接判 `unknown`，重复转写命中 SHA-256 内存/磁盘缓存（`LLM_TRANSCRIPT_CACHE=1` / `LLM_CACHE_FILE`），均为 0 Token。
+5. **DeepSeek 批量推理**。使用配置的 WorkBuddy 端点和 `DASHSCOPE_MODEL=workbuddy-ai/deepseek-v4.1-flash` 时，默认在多通请求中附加 `reasoning_effort=none`。设置 `DEEPSEEK_BATCH_NO_REASONING=0` 或 `DASHSCOPE_DISABLE_THINKING=0` 可关闭此优化。单通请求保留原有模型设置，复核可能产生推理 Token，需为 `DASHSCOPE_MAX_TOKENS` 留出余量。
+6. **逐通校验**。批量返回的编号缺失或重复、结构异常、关键词无效、命中证据无法在本通输入中定位、遗漏明显的贷款、支付渠道或游戏平台线索、同时命中利息和零利息，或置信度低于 `DASHSCOPE_ESCALATE_THRESHOLD`（默认 0.70）时，单独重新请求该通。单通仍低于阈值且另配了升级模型时再升级。每通独立保存和处理失败。鉴权失败和重试耗尽的限流、服务端故障不会触发整批逐通重发。
+7. **并发去重**。启用缓存时，进程内相同的请求共享计算结果。缓存键包含服务端地址、模型、策略和脱敏后的完整消息，单通与批量采用不同的键。升级后旧缓存自然失效。磁盘缓存默认关闭，启用时应保护其中的证据文本。
+
+### 验证 Token 用量与分类
+
+以下命令会调用配置的真实模型，仅使用 `tests/fixtures/token_eval.json` 中的合成样本，关闭本地缓存，不访问 MySQL。常规 CTest 不会执行这项评测。将两次结果的末行及每条命中词、证据对照检查。设置 `DASHSCOPE_BATCH_SIZE=1` 可让批处理恢复逐通模式。
+
+```sh
+for size in 1 5; do
+  LOG_FORMAT=json ./build/test_mvp --token-eval "$size" > "build/eval-$size.jsonl" 2> "build/usage-$size.jsonl"
+  tail -1 "build/eval-$size.jsonl"
+done
+```
+
+按 `LLM request completed` 事件累加 `total_tokens`，包含所有有用量记录的重试和单通复核，再除以样本数。日志中的 `tokens_per_call` 只反映单个请求的均摊值。`cached_tokens` 与 `reasoning_tokens` 按服务端返回值记录，已包含在相应输入和输出中。接口未报告的用量无法统计。
 
 ```sh
 ./build/voice_risk_mvp relabel "$CALL_ID" "$TRANSCRIPT_ID"

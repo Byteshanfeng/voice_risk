@@ -1,214 +1,67 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "MVP semantic labeling response",
+  "title": "VoiceUserTypeLlmLabels",
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "customer_type",
+    "customer_type_confidence",
+    "user_type"
+  ],
   "properties": {
-    "ptp": {
-      "type": "object",
-      "properties": {
-        "ptp_flag": {
-          "type": "boolean"
-        },
-        "promise_strength": {
-          "type": "string",
-          "enum": [
-            "none",
-            "weak",
-            "soft",
-            "strong"
-          ]
-        },
-        "full_balance_promised": {
-          "type": "boolean"
-        },
-        "ptp_confidence": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "ptp_amount": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "description": "Canonical PRD field for promised amount in PHP."
-        },
-        "ptp_deadline": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "ISO date, partial date, or relative value such as today/tomorrow."
-        },
-        "ptp_method": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "evidence": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "ptp_flag",
-        "promise_strength",
-        "full_balance_promised",
-        "ptp_confidence",
-        "ptp_amount",
-        "ptp_deadline",
-        "ptp_method",
-        "evidence"
-      ],
-      "additionalProperties": false
+    "customer_type": {
+      "type": "string",
+      "enum": ["lending", "gaming", "both", "other", "unknown"]
     },
-    "willingness": {
-      "type": "object",
-      "properties": {
-        "willingness_score": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "key_evidence": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "willingness_score",
-        "key_evidence"
-      ],
-      "additionalProperties": false
+    "customer_type_confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
     },
-    "contact_effectiveness": {
+    "user_type": {
       "type": "object",
-      "properties": {
-        "valid_contact": {
-          "type": "boolean"
-        },
-        "contact_type": {
-          "type": "string",
-          "enum": [
-            "self",
-            "possible_self",
-            "third_party",
-            "family_shared_phone",
-            "voicemail",
-            "wrong_number",
-            "no_answer",
-            "unclear",
-            "borrower",
-            "no_human"
-          ]
-        },
-        "identity_verified": {
-          "type": "boolean"
-        },
-        "confidence": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "invalid_reason": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "enum": [
-            "short_call_lt_5s",
-            "empty_or_unreachable_number",
-            "voicemail",
-            "third_party_or_shared_phone",
-            "family_shared_phone",
-            "poor_connection_insufficient_response",
-            "insufficient_customer_response",
-            "busy_signal",
-            null
-          ]
-        }
-      },
+      "additionalProperties": false,
       "required": [
-        "valid_contact",
-        "contact_type",
-        "identity_verified",
-        "confidence",
-        "invalid_reason"
+        "is_lending_user",
+        "is_gaming_user",
+        "classification_status",
+        "lending_groups",
+        "gaming_groups"
       ],
-      "additionalProperties": false
-    },
-    "emotion_compliance": {
-      "type": "object",
       "properties": {
-        "emotion_label": {
+        "is_lending_user": { "type": ["boolean", "null"] },
+        "is_gaming_user": { "type": ["boolean", "null"] },
+        "classification_status": {
           "type": "string",
-          "enum": [
-            "neutral",
-            "cooperative",
-            "anxious",
-            "frustrated",
-            "angry",
-            "hostile",
-            "deceptive",
-            "distressed"
-          ]
+          "enum": ["lending_only", "gaming_only", "both", "no_match", "unavailable"]
         },
-        "risk_score": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
-        },
-        "emotion_trend": {
-          "type": "string",
-          "enum": [
-            "stable",
-            "escalating",
-            "de-escalating",
-            "volatile",
-            "unclear",
-            "improving"
-          ]
-        },
-        "compliance_violation": {
-          "type": "boolean"
-        },
-        "compliance_risk_level": {
-          "type": "string",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "critical"
-          ]
-        },
-        "risk_evidence": {
+        "lending_groups": {
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/keywordGroup" }
+        },
+        "gaming_groups": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/keywordGroup" }
         }
-      },
-      "required": [
-        "emotion_label",
-        "risk_score",
-        "emotion_trend",
-        "compliance_violation",
-        "compliance_risk_level",
-        "risk_evidence"
-      ],
-      "additionalProperties": false
+      }
     }
   },
-  "required": [
-    "ptp",
-    "willingness",
-    "contact_effectiveness",
-    "emotion_compliance"
-  ],
-  "additionalProperties": false
+  "$defs": {
+    "keywordGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "group_name", "matched", "matched_keywords", "evidence"],
+      "properties": {
+        "rule_id": { "type": "string", "enum": ["L01", "L02", "L03", "L04", "G01", "G02"] },
+        "group_name": { "type": "string" },
+        "matched": { "type": ["boolean", "null"] },
+        "matched_keywords": { "type": "array", "items": { "type": "string" } },
+        "evidence": { "type": "array", "maxItems": 5, "items": { "type": "string" } }
+      }
+    }
+  }
 }

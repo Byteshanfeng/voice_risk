@@ -12,21 +12,22 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 GROUPS = {
-    "ptp": ("ptp_flag", "ptp_amount", "ptp_deadline", "ptp_method", "ptp_confidence"),
-    "willingness": ("willingness_score", "key_evidence"),
-    "contact": ("valid_contact", "contact_type", "identity_verified", "contact_confidence"),
-    "risk": ("emotion_label", "emotion_trend", "risk_score", "compliance_violation"),
+    "customer": ("customer_type", "customer_type_confidence", "classification_status"),
+    "lending": ("is_lending_user",),
+    "gaming": ("is_gaming_user",),
+    "keywords": ("matched_groups", "matched_keywords"),
 }
 DECISIONS = {
-    "ptp": ("ptp_flag", "ptp_flag = true"),
-    "willingness": ("willingness_score", "willingness_score >= 0.70 (high willingness)"),
-    "contact": ("valid_contact", "valid_contact = true"),
-    "risk": ("compliance_violation", "compliance_violation = true"),
+    "customer": ("customer_type", "customer_type in (lending, gaming, both)"),
+    "lending": ("is_lending_user", "is_lending_user = true"),
+    "gaming": ("is_gaming_user", "is_gaming_user = true"),
+    "keywords": ("matched_groups", "non-empty matched_groups"),
 }
 FIELDS = tuple(field for fields in GROUPS.values() for field in fields)
-BOOL = {"ptp_flag", "valid_contact", "identity_verified", "compliance_violation"}
-NUMERIC = {"ptp_amount", "ptp_confidence", "willingness_score", "contact_confidence", "risk_score"}
-META = ["call_id", "caller_number", "callee_number", "result_version", "transcript_id", "llm_used"]
+BOOL = {"is_lending_user", "is_gaming_user"}
+NUMERIC = {"customer_type_confidence"}
+JSON_ARRAY = {"matched_groups", "matched_keywords"}
+META = ["call_id", "caller_number", "callee_number", "result_version", "transcript_id"]
 HEADERS = META + ["transcript_text"] + [
     prefix + field for field in FIELDS for prefix in ("pred_", "correct_")
 ] + ["review_status", "reviewer_notes"]
@@ -66,7 +67,8 @@ def export(args):
              "JOIN call_transcripts t USING(call_id,transcript_id) WHERE NOT EXISTS "
              "(SELECT 1 FROM call_labels n WHERE n.call_id=l.call_id AND n.result_version>l.result_version)")
     for key, value in [("caller_number", phone(args.caller_number)),
-                       ("callee_number", phone(args.callee_number)), ("call_id", args.call_id)]:
+                       ("callee_number", phone(args.callee_number)), ("call_id", args.call_id),
+                       ("customer_type", getattr(args, "customer_type", ""))]:
         if value:
             query += f" AND l.{key}=CONVERT(X'{value.encode().hex()}' USING utf8mb4)"
     query += f" ORDER BY l.created_at DESC,l.call_id LIMIT {args.limit};"
@@ -110,7 +112,7 @@ def typed(field, value):
         if not number.is_finite():
             raise ValueError(f"invalid {field}")
         return number
-    if field == "key_evidence":
+    if field in JSON_ARRAY:
         items = json.loads(value)
         if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
             raise ValueError(f"{field} expects a JSON array of strings")
@@ -182,11 +184,15 @@ def evaluate(args):
         main_field, definition = DECISIONS[group]
         decision_counts = Counter()
         for (truth, pred), count in pairs[main_field].items():
-            if main_field == "willingness_score":
-                truth = truth is not None and truth >= Decimal("0.70")
-                pred = pred is not None and pred >= Decimal("0.70")
-            correct_positive = truth is True
-            predicted_positive = pred is True
+            if main_field == "customer_type":
+                correct_positive = truth in ("lending", "gaming", "both")
+                predicted_positive = pred in ("lending", "gaming", "both")
+            elif main_field == "matched_groups":
+                correct_positive = bool(truth)
+                predicted_positive = bool(pred)
+            else:
+                correct_positive = truth is True
+                predicted_positive = pred is True
             if correct_positive:
                 decision_counts["tp" if predicted_positive else "fn"] += count
             else:
@@ -215,6 +221,7 @@ def main():
     ex.add_argument("--caller-number", default="")
     ex.add_argument("--callee-number", default="")
     ex.add_argument("--call-id", default="")
+    ex.add_argument("--customer-type", default="")
     ex.add_argument("--limit", type=int, default=1000)
     ev = subs.add_parser("evaluate", help="score rows marked reviewed; use null to clear a prediction")
     ev.add_argument("--input", required=True, type=Path)

@@ -3,10 +3,12 @@
 #include "pipeline.h"
 #include "bounded_stage.h"
 #include "env_utils.h"
+#include "phone_normalizer.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -60,7 +62,7 @@ class LabelOutput {
         std::unique_lock lock(mutex_);
         if (ordered_) ready_.wait(lock, [&] { return sequence == next_; });
         if (error.empty()) std::cout << result << std::endl;
-        else { failed_ = true; LOG_ERROR("worker", error); }
+        else { ++failures_; LOG_ERROR("worker", error); }
         ++next_;
         ready_.notify_all();
     }
@@ -70,17 +72,20 @@ class LabelOutput {
         text << message;
         emit(sequence, "", text.str());
     }
-    bool failed() const { return failed_; } // Read after all consumers join.
+    bool failed() const { return failures_ != 0; } // Read after all consumers join.
+    size_t failures() const { return failures_; }
   private:
-    bool ordered_, failed_ = false;
+    bool ordered_;
+    size_t failures_ = 0;
     size_t next_ = 0;
     std::mutex mutex_;
     std::condition_variable ready_;
 };
 
 using LabelStage = BoundedStage<LabelWork>;
-std::unique_ptr<LabelStage> makeLabelStage(int workers, LabelOutput& output) {
-    return std::make_unique<LabelStage>(workers, workers * 2,
+std::unique_ptr<LabelStage> makeLabelStage(int workers, int size, LabelOutput& output) {
+    const auto wait = std::chrono::milliseconds(env::boundedInt("DASHSCOPE_BATCH_WAIT_MS", 2000, 0, 60000));
+    return std::make_unique<LabelStage>(workers, std::max(workers * 2, size),
         [&output](LabelWork& item) {
             ScopedLogContext context(item.prepared.recording.call, item.task ? std::to_string(item.task->id) : "");
             auto result = finishRecording(ensureLabelStore(), item.prepared, item.task ? &*item.task : nullptr);
@@ -100,6 +105,10 @@ std::unique_ptr<LabelStage> makeLabelStage(int workers, LabelOutput& output) {
             }
             item.heartbeat.reset();
             output.emitError(item.sequence, item.prepared.recording.path, message);
+        }, size, wait, [](std::vector<LabelWork>& items) {
+            std::vector<PreparedRecording*> batch;
+            for (auto& item : items) batch.push_back(&item.prepared);
+            prepareLabels(batch);
         });
 }
 
@@ -120,10 +129,11 @@ int main(int argc, char **argv) {
         loadEnvironment();
         configureLoggerFromEnv();
         const std::string mode = argc > 1 ? argv[1] : "";
+        const int batchSize = env::boundedInt("DASHSCOPE_BATCH_SIZE", 5, 1, 20);
         struct Lifecycle {
             Json fields;
             ~Lifecycle() { LOG_INFO_KV("worker", "process shutdown", fields); }
-        } lifecycle{Json{{"mode", mode}, {"LABEL_WORKERS", env::boundedInt("LABEL_WORKERS", 4, 1, 32)},
+        } lifecycle{Json{{"mode", mode}, {"batch_size", batchSize}, {"LABEL_WORKERS", env::boundedInt("LABEL_WORKERS", 4, 1, 32)},
             {"LOG_LEVEL", env::envOrDef("LOG_LEVEL", "INFO")}, {"LOG_FORMAT", env::envOrDef("LOG_FORMAT", "text")}}};
         LOG_INFO_KV("worker", "process startup", lifecycle.fields);
         if (mode == "init-db" && argc == 2) {
@@ -145,7 +155,7 @@ int main(int argc, char **argv) {
             std::optional<Store> db;
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
             LabelOutput output(true);
-            auto stage = workers > 1 ? makeLabelStage(workers, output) : nullptr;
+            auto stage = workers > 1 || batchSize > 1 ? makeLabelStage(workers, batchSize, output) : nullptr;
             for (size_t i = 0; i < files.size(); ++i) {
                 if (stopWorker.load(std::memory_order_relaxed) ||
                     (stage && !stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); }))) break;
@@ -171,6 +181,38 @@ int main(int argc, char **argv) {
         } else if (mode == "relabel" && (argc == 3 || argc == 4)) {
             Store db;
             std::cout << relabel(db, argv[2], argc == 4 ? argv[3] : "").dump(2) << '\n';
+        } else if (mode == "relabel-batch" && argc == 3) {
+            std::ifstream in(argv[2]);
+            if (!in) throw std::runtime_error("cannot open call_id list: " + std::string(argv[2]));
+            const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
+            LabelOutput output(false);
+            auto stage = makeLabelStage(workers, batchSize, output);
+            std::optional<Store> db;
+            size_t total = 0;
+            installWorkerSignals();
+            for (std::string id; std::getline(in, id);) {
+                id = trim(id);
+                if (id.empty() || id.front() == '#') continue;
+                if (!stage->waitForSpace([] { return stopWorker.load(std::memory_order_relaxed); })) break;
+                ++total;
+                try {
+                    if (!db) db.emplace();
+                    auto t = db->transcript(id);
+                    if (!t) throw std::runtime_error("transcript not found");
+                    PreparedRecording prepared{{id, "", t->caller, t->callee}, std::move(*t)};
+                    if (!stage->push({std::move(prepared), {}, {}, total - 1}))
+                        throw std::runtime_error("label queue closed before handoff");
+                } catch (const std::exception& e) {
+                    db.reset();
+                    output.emitError(total - 1, id, id + ": " + e.what());
+                }
+            }
+            stage->close();
+            stage->join();
+            LOG_INFO_KV("worker", "relabel-batch completed",
+                        {{"total", total}, {"batch_size", batchSize},
+                         {"succeeded", total - output.failures()}, {"failed", output.failures()}});
+            return output.failed() || in.bad() || stopWorker.load() ? 1 : 0;
         } else if (mode == "offline-once" && argc == 2) {
             Store db;
             processOneTask(db);
@@ -178,7 +220,7 @@ int main(int argc, char **argv) {
             installWorkerSignals();
             const int workers = env::boundedInt("LABEL_WORKERS", 4, 1, 32);
             LabelOutput output(false);
-            auto stage = workers > 1 ? makeLabelStage(workers, output) : nullptr;
+            auto stage = workers > 1 || batchSize > 1 ? makeLabelStage(workers, batchSize, output) : nullptr;
 
             std::optional<Store> db;
             auto idleBackoff = std::chrono::milliseconds(200);
@@ -230,7 +272,7 @@ int main(int argc, char **argv) {
         } else {
             std::cerr << "voice_risk_mvp init-db | run <audio> [call_id [caller_number [callee_number]]]"
                          " | batch <directory> | relabel <call_id> [transcript_id]"
-                         " | offline-once | offline-worker | http\n";
+                         " | relabel-batch <call_id_file> | offline-once | offline-worker | http\n";
             return 2;
         }
     } catch (const std::exception &e) {

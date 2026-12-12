@@ -226,7 +226,8 @@ class MemoryServer : public httplib::Server {
 void httpTracing(Capture& capture) {
     capture.clear();
     MemoryServer server;
-    configureHttp(server, [](const auto&, const auto&, const auto&, unsigned, unsigned) {
+    configureHttp(server, [](const auto&, const auto&, const auto&, unsigned, unsigned,
+                             const auto&, const auto&) {
         LOG_INFO("handler", "inside request");
         return Json::array();
     });

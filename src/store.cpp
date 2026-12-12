@@ -143,6 +143,29 @@ Store::Store(bool initialize) : db(mysql_init(nullptr), mysql_close) {
         }
         for (const auto* table : {"call_transcripts", "call_labels"})
             addColumnIfMissing(table, "id", "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE FIRST");
+        // Upgrade call_labels with pure-LLM customer_type and user_type columns.
+        for (const auto& [column, definition] : {
+                 std::pair{"customer_type", "VARCHAR(32) NULL"},
+                 std::pair{"customer_type_confidence", "DECIMAL(5,2) NULL"},
+                 std::pair{"is_lending_user", "TINYINT(1) NULL"},
+                 std::pair{"is_gaming_user", "TINYINT(1) NULL"},
+                 std::pair{"classification_status", "VARCHAR(32) NULL"},
+                 std::pair{"matched_groups", "JSON NULL"},
+                 std::pair{"matched_keywords", "JSON NULL"}}) {
+            addColumnIfMissing("call_labels", column, definition);
+        }
+        auto addIndexIfMissing = [&](const std::string& table, const std::string& indexName,
+                                     const std::string& cols) {
+            if (!rows("SHOW INDEX FROM " + table + " WHERE Key_name=" + literal(indexName)).empty())
+                return;
+            try {
+                execute("ALTER TABLE " + table + " ADD INDEX " + indexName + " (" + cols + ")");
+            } catch (const SqlError &e) {
+                if (e.code != 1061) throw;
+            }
+        };
+        addIndexIfMissing("call_labels", "idx_labels_customer_type", "customer_type, created_at");
+        addIndexIfMissing("call_labels", "idx_labels_user_type", "is_lending_user, is_gaming_user, created_at");
     }
 }
 
@@ -251,21 +274,44 @@ void Store::saveTranscript(const Transcript &t, const std::string &model) {
 
 Json Store::saveLabels(const std::string &call, const Transcript &t, Json predictions, const Task *task) {
     auto caller = normalizePhPhoneNumber(t.caller), callee = normalizePhPhoneNumber(t.callee);
-    Json label = {{"call_id", call}, {"transcript_id", t.id}, {"caller_number", caller},
-                  {"callee_number", callee}, {"llm_used", predictions.at("llm_used")}};
-    std::string columns, values;
-    auto addFields = [&](const char *group, std::initializer_list<const char *> names) {
-        for (const auto *name : names) {
-            columns += "," + std::string(name);
-            const auto& value = predictions.at(group).at(name);
-            label[group][name] = value;
-            values += "," + sqlValue(value);
+    Json resultData = {{"callee_number", callee},
+                       {"customer_type", predictions.at("customer_type")},
+                       {"customer_type_confidence", predictions.at("customer_type_confidence")},
+                       {"user_type", predictions.at("user_type")}};
+    Json label = resultData;
+    label["call_id"] = call;
+    label["transcript_id"] = t.id;
+    label["caller_number"] = caller;
+
+    Json matchedGroups = Json::array();
+    Json matchedKeywords = Json::array();
+    auto collectGroups = [&](const Json &groups) {
+        for (const auto &g : groups) {
+            if (g.at("matched").is_boolean() && g.at("matched").get<bool>()) {
+                matchedGroups.push_back(g.at("rule_id"));
+                for (const auto &kw : g.at("matched_keywords")) {
+                    if (std::find(matchedKeywords.begin(), matchedKeywords.end(), kw) == matchedKeywords.end())
+                        matchedKeywords.push_back(kw);
+                }
+            }
         }
     };
-    addFields("ptp", {"ptp_flag", "ptp_amount", "ptp_deadline", "ptp_method", "ptp_confidence"});
-    addFields("willingness", {"willingness_score", "key_evidence"});
-    addFields("contact", {"valid_contact", "contact_type", "identity_verified", "contact_confidence"});
-    addFields("risk", {"emotion_label", "emotion_trend", "risk_score", "compliance_violation"});
+    const auto &ut = predictions.at("user_type");
+    collectGroups(ut.at("lending_groups"));
+    collectGroups(ut.at("gaming_groups"));
+
+    std::string columns, values;
+    auto addDirect = [&](const char *name, const Json &value) {
+        columns += "," + std::string(name);
+        values += "," + sqlValue(value);
+    };
+    addDirect("customer_type", predictions.at("customer_type"));
+    addDirect("customer_type_confidence", predictions.at("customer_type_confidence"));
+    addDirect("is_lending_user", ut.at("is_lending_user"));
+    addDirect("is_gaming_user", ut.at("is_gaming_user"));
+    addDirect("classification_status", ut.at("classification_status"));
+    addDirect("matched_groups", matchedGroups);
+    addDirect("matched_keywords", matchedKeywords);
     for (unsigned attempt = 0;; ++attempt) {
         try {
             Transaction tx(db.get());
@@ -287,10 +333,10 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
                 rows("SELECT COALESCE(MAX(result_version),0) FROM call_labels WHERE call_id=" + literal(call));
             label["result_version"] = std::stoull(versions.at(0).at(0)) + 1;
             execute("INSERT INTO "
-                    "call_labels(call_id,result_version,caller_number,callee_number,transcript_id,llm_used" +
+                    "call_labels(call_id,result_version,caller_number,callee_number,transcript_id" +
                     columns + ",result_data,created_by) VALUES(" + literal(call) + "," + label["result_version"].dump() +
-                    "," + literal(caller) + "," + literal(callee) + "," + literal(t.id) + "," +
-                    sqlValue(label.at("llm_used")) + values + "," + literal(label.dump()) + ",'voice_risk_mvp')");
+                    "," + literal(caller) + "," + literal(callee) + "," + literal(t.id) +
+                    values + "," + literal(resultData.dump()) + ",'voice_risk_mvp')");
             tx.commit();
             return label;
         } catch (const SqlError &e) {
@@ -301,8 +347,9 @@ Json Store::saveLabels(const std::string &call, const Transcript &t, Json predic
 }
 
 Json Store::calls(const std::string &caller, const std::string &callee, const std::string &call, unsigned limit,
-                  unsigned offset) {
-    std::string sql = "SELECT l.result_data,t.transcript_data FROM call_labels l JOIN call_transcripts t "
+                  unsigned offset, const std::string &customerType, const std::string &classificationStatus) {
+    std::string sql = "SELECT l.call_id,l.result_version,l.caller_number,l.transcript_id,l.result_data,t.transcript_data "
+                      "FROM call_labels l JOIN call_transcripts t "
                       "USING(call_id,transcript_id) WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE "
                       "n.call_id=l.call_id AND n.result_version>l.result_version)";
     if (!caller.empty())
@@ -311,13 +358,41 @@ Json Store::calls(const std::string &caller, const std::string &callee, const st
         sql += " AND l.callee_number=" + literal(normalizePhPhoneNumber(callee));
     if (!call.empty())
         sql += " AND l.call_id=" + literal(call);
+    if (!customerType.empty())
+        sql += " AND l.customer_type=" + literal(customerType);
+    if (!classificationStatus.empty())
+        sql += " AND l.classification_status=" + literal(classificationStatus);
     auto result = Json::array();
     for (const auto &row : rows(sql + " ORDER BY l.created_at DESC,l.call_id LIMIT " + std::to_string(limit) +
                                 " OFFSET " + std::to_string(offset))) {
-        auto label = Json::parse(row[0]);
-        label["transcript_data"] = Json::parse(row[1]);
+        auto label = Json::parse(row[4]);
+        label["call_id"] = row[0];
+        label["result_version"] = std::stoull(row[1]);
+        label["caller_number"] = row[2];
+        label["transcript_id"] = row[3];
+        label["transcript_data"] = Json::parse(row[5]);
         result.push_back(std::move(label));
     }
     return result;
+}
+
+Json Store::metrics() {
+    Json tasks = {{"pending", 0}, {"leased", 0}, {"succeeded", 0}, {"failed", 0}};
+    for (const auto &row : rows("SELECT status, COUNT(*) FROM offline_tasks GROUP BY status")) {
+        if (!row.empty()) tasks[row[0]] = std::stoull(row[1]);
+    }
+    Json labels = {{"lending", 0}, {"gaming", 0}, {"both", 0}, {"other", 0}, {"unknown", 0}};
+    for (const auto &row : rows(
+             "SELECT COALESCE(l.customer_type, 'unknown'), COUNT(*) FROM call_labels l "
+             "WHERE NOT EXISTS(SELECT 1 FROM call_labels n WHERE n.call_id=l.call_id AND n.result_version>l.result_version) "
+             "GROUP BY COALESCE(l.customer_type, 'unknown')")) {
+        if (!row.empty()) labels[row[0]] = std::stoull(row[1]);
+    }
+    uint64_t transcripts = 0;
+    auto tRows = rows("SELECT COUNT(DISTINCT call_id) FROM call_transcripts");
+    if (!tRows.empty() && !tRows[0].empty()) transcripts = std::stoull(tRows[0][0]);
+    return {{"offline_tasks", std::move(tasks)},
+            {"call_labels_latest", std::move(labels)},
+            {"call_transcripts_total", transcripts}};
 }
 } // namespace vr

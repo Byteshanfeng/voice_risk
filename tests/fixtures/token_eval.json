@@ -1,0 +1,37 @@
+[
+  ["L01", "Your unpaid balance is past due. Please settle today to avoid a late fee."],
+  ["G01 G02", "Welcome to BingoPlus! Enjoy free spins and a cashback bonus on your first deposit."],
+  ["unknown", "The subscriber cannot be reached. Please try your call later."],
+  ["other", "Good afternoon, your parcel is at the front desk. Can you sign for delivery?"],
+  ["L04 G01 G02", "Hello player, please use GCash for your online casino cash in."],
+
+  ["L01 L03", "Your loan due date is tomorrow. Magbayad po kayo bago ang due date."],
+  ["other", "Mamaya na lang kami kakain. Please reserve a table for four."],
+  ["G01", "Hello po, is this your player account on ArenaPlus? Please verify your username."],
+  ["L02", "We will send a demand letter and report to the credit bureau."],
+  ["unknown", "Please leave your name and reason for calling after the beep."],
+
+  ["L03", "Good afternoon. This is JuanHand. Your cash loan credit limit has increased."],
+  ["G01 G02", "Kumusta ang laro sa JiliGG? You have free spins waiting."],
+  ["L01 L04", "Your payment is overdue. You may settle it via PayMaya or BPI."],
+  ["unknown", "Can I speak to Ana? Sorry, wrong number."],
+  ["other", "We have limited slots available for our driving lessons on Sunday."],
+
+  ["G01 G02", "Your Casino Plus player account is ready for a cash out."],
+  ["L02 L03", "Your credit score is too low to apply for a new loan."],
+  ["L04 G01", "Does your online casino accept ShopeePay?"],
+  ["L01", "Magbayad po ng natitirang utang para walang multa."],
+  ["unknown", "Your one time password is eight four two one. Do not share this code."],
+
+  ["L01 L02", "Settle your outstanding debt or we will refer this to our legal department."],
+  ["G01 G02", "This is OKBet. Your gaming account has a free trial bonus."],
+  ["L03", "We offer zero interest on your first loan from Home Credit."],
+  ["other", "Your dentist appointment is confirmed. Please arrive ten minutes early."],
+  ["L01 L03 L04", "Cash in using GCash to repay your loan. This is a payment reminder."],
+
+  ["unknown", "Hello po. Are you there? Can you hear me?"],
+  ["G01 G02", "Try PlayTime online casino for free spins. Hindi kailangan mag-utang."],
+  ["L02", "Your credit history will be submitted to the Credit Information Corporation."],
+  ["L01 L03", "This is a reminder that your due date is today."],
+  ["L04 G01 G02", "Your ArenaPlus gaming withdrawal via Maya Bank is complete."]
+]
