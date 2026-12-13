@@ -223,6 +223,14 @@ void pureLlmPipeline() {
     tlVm.call_id = "vm-tl";
     tlVm.segments.push_back({1, 0, 1000, "Ang numerong iyong tinatawagan ay hindi maabot sa ngayon.", "channel-0"});
     check(isCarrierVoicemailTranscript(tlVm), "Tagalog carrier voicemail short-circuits");
+    TranscriptCall callScreenVm;
+    callScreenVm.call_id = "vm-screen";
+    callScreenVm.segments.push_back({1, 0, 1000, "Hi, if you record your name and reason for calling, I'll see if this person is available.", "channel-0"});
+    check(isCarrierVoicemailTranscript(callScreenVm), "iOS/Google call-screen voicemail short-circuits");
+    TranscriptCall fwdVm;
+    fwdVm.call_id = "vm-fwd";
+    fwdVm.segments.push_back({1, 0, 1000, "Your call has been forwarded to voicemail. The person you're trying to reach is not available. At the tone, please record your message.", "channel-0"});
+    check(isCarrierVoicemailTranscript(fwdVm), "forwarded voicemail prompt short-circuits");
     TranscriptCall mixedVm;
     mixedVm.call_id = "vm-mixed";
     mixedVm.segments.push_back({1, 0, 1000, "The subscriber cannot be reached. Please pay your Atome loan.", "channel-0"});
@@ -525,6 +533,44 @@ void batchSafety() {
     auto packRes = inferBatchWithLlm({bigCall('a'), bigCall('b'), smallCall("s1"), bigCall('c'), smallCall("s2")});
     check(packRes.size() == 5 && ffBatches == 2 && ffSingles == 0,
           "First-Fit bin-packing packs alternating long/short calls into 2 batches with 0 stranded singles");
+
+    // 3) Normalized quote matching accepts casing/punctuation/speaker-tag differences without fallback,
+    // while still rejecting fabricated quotes and honoring DEEPSEEK_SINGLE_REASONING_EFFORT=none
+    std::atomic<int> normBatches{0}, normSingles{0};
+    std::atomic<bool> sawSingleEffortNone{false};
+    httplib::Server normServer;
+    normServer.Post("/chat/completions", [&](const auto& req, auto& res) {
+        const auto data = Json::parse(req.body);
+        const auto msg = data["messages"].back()["content"].template get<std::string>();
+        Json out;
+        if (msg.starts_with("<CALL")) {
+            ++normBatches;
+            out = {{"results", Json::array({
+                Json{{"id", 0}, {"t", "lending"}, {"c", 0.95},
+                     {"h", Json::array({{{"g", "L01"}, {"k", {"overdue"}}, {"e", {"overdue bill today"}}}})}},
+                Json{{"id", 1}, {"t", "lending"}, {"c", 0.95},
+                     {"h", Json::array({{{"g", "L01"}, {"k", {"overdue"}}, {"e", {"fabricated quote not in call"}}}})}}
+            })}};
+        } else {
+            ++normSingles;
+            if (data.value("reasoning_effort", "") == "none") sawSingleEffortNone = true;
+            out = Json{{"t", "unknown"}, {"c", 0.95}, {"h", Json::array()}};
+        }
+        res.set_content(Json{{"choices", Json::array({{{"message", {{"content", out.dump()}}}}})}}.dump(),
+                        "application/json");
+    });
+    LocalHttpListener normListener(normServer);
+    setenv("DASHSCOPE_BASE_URL", normListener.url().c_str(), 1);
+    setenv("DEEPSEEK_SINGLE_REASONING_EFFORT", "none", 1);
+    TranscriptCall multiTurn;
+    multiTurn.segments.push_back({1, 0, 1000, "Overdue bill,", "channel-0"});
+    multiTurn.segments.push_back({2, 1000, 2000, "today!", "channel-1"});
+    auto normRes = inferBatchWithLlm({multiTurn, call("neutral conversation without quote")});
+    unsetenv("DEEPSEEK_SINGLE_REASONING_EFFORT");
+    check(normBatches == 1 && normSingles == 1 && sawSingleEffortNone &&
+              normRes[0].at("customer_type") == "lending" &&
+              normRes[1].at("customer_type") == "unknown",
+          "normalized quote matching accepts punctuation/casing/turn differences while fabricated quotes still fallback with single reasoning_effort");
     clearLlmTranscriptCache();
 }
 
