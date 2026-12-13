@@ -983,6 +983,7 @@ static bool isTrivialGreetingCleaned(const std::vector<std::string>& segments) {
         "morning", "afternoon", "evening", "um", "uh", "ah", "oh", "hmm", "hm",
         "huh", "ha", "wait", "lang", "sandali", "wrong", "number", "dial", "please",
         "pls", "sige", "oo", "hindi", "wala", "teka",
+        "magandang", "maganda", "umaga", "hapon", "gabi", "lo", "for", "answering",
     };
     size_t wordCount = 0;
     for (const auto& text : segments) {
@@ -1034,7 +1035,7 @@ static bool isCarrierVoicemailCleaned(const std::vector<std::string>& segments) 
     if (!normalized.empty() && normalized.back() == ' ') normalized.pop_back();
     if (normalized.empty() || normalized.size() > 400) return false;
 
-    static const std::array<const char*, 16> kStrongVoicemailCues = {
+    static const std::array<const char*, 22> kStrongVoicemailCues = {
         "subscriber cannot be reached",
         "cannot be reached at the moment",
         "out of coverage area",
@@ -1051,6 +1052,12 @@ static bool isCarrierVoicemailCleaned(const std::vector<std::string>& segments) 
         "ang numerong tinatawagan",
         "hindi maabot sa ngayon",
         "hindi makontak sa ngayon",
+        "forwarded to voicemail",
+        "person youre trying to reach",
+        "record your name and reason for calling",
+        "ai assistant recording this call",
+        "leave a message at the tone",
+        "leave a message at the town",
     };
 
     const std::string padded = " " + normalized + " ";
@@ -1113,12 +1120,17 @@ static bool isCarrierVoicemailCleaned(const std::vector<std::string>& segments) 
     }
 
     static const std::set<std::string> kAllowedResidualWords = {
-        "the", "a", "an", "is", "are", "be", "to", "of", "or", "and", "at", "in", "on", "for",
-        "your", "you", "call", "number", "phone", "line", "subscriber", "moment", "now", "later",
-        "please", "sorry", "thank", "thanks", "goodbye", "bye", "hello", "hi", "try", "again",
-        "after", "tone", "beep", "message", "voicemail", "hang", "up", "cannot", "cant", "not",
-        "available", "unavailable", "busy", "reached", "forwarded", "po", "ay", "na", "sa", "ng",
-        "wala", "muli", "mamaya", "ang", "mo", "iyong", "hindi", "maabot", "makontak",
+        "the", "a", "an", "is", "are", "be", "to", "of", "or", "and", "at", "in", "on", "for", "by", "if",
+        "all", "this", "that", "as", "its", "your", "you", "youre", "ill", "im", "i", "we", "who", "why",
+        "when", "have", "has", "been", "may", "can", "see", "call", "calling", "number", "phone", "line",
+        "subscriber", "person", "moment", "now", "later", "please", "sorry", "thank", "thanks", "goodbye",
+        "bye", "hello", "hi", "try", "trying", "reach", "again", "after", "tone", "town", "patone", "atone",
+        "beep", "message", "voicemail", "voice", "messaging", "system", "automated", "mailbox", "hang", "up",
+        "cannot", "cant", "isnt", "not", "available", "unavailable", "busy", "reached", "forwarded",
+        "record", "recording", "finished", "finish", "talking", "leave", "name", "reason", "ai", "assistant",
+        "say", "either", "unattended", "out", "coverage", "area", "dialed", "completed", "check", "dial",
+        "press", "currently", "po", "ay", "na", "sa", "ng", "wala", "muli", "mamaya", "ang", "mo", "iyong",
+        "hindi", "maabot", "makontak", "numerong", "tinatawagan", "pakisubukan", "subukan",
     };
 
     std::istringstream iss(residual);
@@ -1298,11 +1310,22 @@ nlohmann::json buildInferenceMessages(const TranscriptCall& call, const std::str
 }
 
 // This WorkBuddy route still reports reasoning tokens with enable_thinking=false.
-// Keep single-call reviews on their original settings and other providers unchanged.
+// Keep single-call reviews on their original settings by default unless DEEPSEEK_SINGLE_REASONING_EFFORT is set.
 static bool disableBatchReasoning(const std::string& model) {
     return model == "workbuddy-ai/deepseek-v4.1-flash" &&
            env::envFlag("DASHSCOPE_DISABLE_THINKING", true) &&
            env::envFlag("DEEPSEEK_BATCH_NO_REASONING", true);
+}
+
+static std::string singleReasoningEffort(const std::string& model) {
+    if (model != "workbuddy-ai/deepseek-v4.1-flash" || !env::envFlag("DASHSCOPE_DISABLE_THINKING", true))
+        return "";
+    auto raw = env::envOrDef("DEEPSEEK_SINGLE_REASONING_EFFORT", "");
+    std::transform(raw.begin(), raw.end(), raw.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (raw == "none" || raw == "low" || raw == "medium" || raw == "high")
+        return raw;
+    return "";
 }
 
 static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann::json& messages,
@@ -1317,8 +1340,12 @@ static nlohmann::json invokeRawJsonOnce(const std::string& model, const nlohmann
     };
     if (env::envFlag("DASHSCOPE_DISABLE_THINKING", true))
         request["enable_thinking"] = false;
-    if (batchCount > 1 && disableBatchReasoning(model))
+    if (batchCount > 1 && disableBatchReasoning(model)) {
         request["reasoning_effort"] = "none";
+    } else if (batchCount == 1) {
+        if (auto effort = singleReasoningEffort(model); !effort.empty())
+            request["reasoning_effort"] = effort;
+    }
     const auto url = base + "/chat/completions";
     const auto body = request.dump();
     const auto timeoutMs = totalTimeoutMs();
@@ -1419,11 +1446,36 @@ static nlohmann::json invokeModelOnce(const std::string& model, const nlohmann::
 namespace {
 using Json = nlohmann::json;
 
+static std::string normalizeForQuoteMatch(const std::string& raw) {
+    // Strip speaker tags like [ch0], [ch1], [A], [C] and fold case/punctuation/whitespace
+    // so minor punctuation/casing/line-wrap differences in verbatim quotes do not cause false fallbacks.
+    static const std::regex speakerTag(R"(\[(?:ch\d+|A|C)\])");
+    const std::string stripped = std::regex_replace(raw, speakerTag, " ");
+    std::string out;
+    out.reserve(stripped.size());
+    bool prevSpace = false;
+    for (unsigned char c : stripped) {
+        if (std::isalnum(c)) {
+            out.push_back(static_cast<char>(std::tolower(c)));
+            prevSpace = false;
+        } else if (c >= 0x80) {
+            out.push_back(static_cast<char>(c));
+            prevSpace = false;
+        } else if (!prevSpace && !out.empty()) {
+            out.push_back(' ');
+            prevSpace = true;
+        }
+    }
+    if (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 // Only accept compact, self-consistent hits with quotes from this call.
 // Never use another call's text as support, even when the model returns valid JSON.
-bool groundedBatchItem(const Json& item, const Json& normalized, const std::string& text) {
+// Returns empty string when grounded, or a short reason code explaining why single-call review is required.
+std::string groundedBatchFailureReason(const Json& item, const Json& normalized, const std::string& text) {
     if (!item.contains("t") || item.at("t") != normalized.at("customer_type") ||
-        !item.contains("h") || !item.at("h").is_array() || item.contains("user_type")) return false;
+        !item.contains("h") || !item.at("h").is_array() || item.contains("user_type")) return "shape";
     const auto& groups = normalized.at("user_type");
     const auto& lending = groups.at("lending_groups");
     // A strong cue can trigger single-call review, never a locally inferred label.
@@ -1441,35 +1493,43 @@ bool groundedBatchItem(const Json& item, const Json& normalized, const std::stri
         groups.at("gaming_groups").at(1).at("matched").get<bool>() ||
         std::regex_search(text, loan) ||
         std::regex_search(text, paymentContextCue);
-    if ((!lending.at(2).at("matched").get<bool>() && std::regex_search(text, loan)) ||
-        (!lending.at(3).at("matched").get<bool>() && hasPaymentContext && std::regex_search(text, payment)) ||
-        (!groups.at("gaming_groups").at(0).at("matched").get<bool>() && std::regex_search(text, gaming)))
-        return false;
+    if (!lending.at(2).at("matched").get<bool>() && std::regex_search(text, loan)) return "missing_loan";
+    if (!lending.at(3).at("matched").get<bool>() && hasPaymentContext && std::regex_search(text, payment)) return "missing_l04";
+    if (!groups.at("gaming_groups").at(0).at("matched").get<bool>() && std::regex_search(text, gaming)) return "missing_gaming";
     auto hitKeyword = [](const Json& group, const char* keyword) {
         const auto& keys = group.at("matched_keywords");
         return std::find(keys.begin(), keys.end(), keyword) != keys.end();
     };
     // Recheck conflicting or incomplete hits, such as an interest-free offer
     // also classified as a charge, or a gaming bonus tagged only as free play.
-    if (hitKeyword(lending.at(0), "interest") && hitKeyword(lending.at(2), "zero_interest")) return false;
+    if (hitKeyword(lending.at(0), "interest") && hitKeyword(lending.at(2), "zero_interest")) return "zero_interest_conflict";
     const auto& game = groups.at("gaming_groups");
     static const std::regex reward(R"(\b(?:cashback|rebate|bonus|gantimpala)\b)", std::regex::icase);
     if (game.at(0).at("matched").get<bool>() && !hitKeyword(game.at(1), "cashback") &&
-        std::regex_search(text, reward)) return false;
+        std::regex_search(text, reward)) return "missing_cashback";
+    std::string normText;
+    bool normReady = false;
     for (const auto& hit : item.at("h")) {
         if (!hit.contains("k") || !hit["k"].is_array() || hit["k"].empty() ||
-            !hit.contains("e") || !hit["e"].is_array() || hit["e"].empty()) return false;
+            !hit.contains("e") || !hit["e"].is_array() || hit["e"].empty()) return "invalid_hit";
         const auto gid = hit.at("g").get<std::string>();
         for (const auto& k : hit["k"])
-            if (!k.is_string() || canonicalizeGroupKeyword(gid, k.get<std::string>()).empty()) return false;
+            if (!k.is_string() || canonicalizeGroupKeyword(gid, k.get<std::string>()).empty()) return "invalid_keyword";
         for (const auto& quote : hit["e"]) {
-            if (!quote.is_string()) return false;
+            if (!quote.is_string()) return "quote_mismatch";
             const auto& q = quote.get_ref<const std::string&>();
-            if (q.find_first_not_of(" \t\n\r") == std::string::npos || text.find(q) == std::string::npos)
-                return false;
+            if (q.find_first_not_of(" \t\n\r") == std::string::npos) return "quote_mismatch";
+            if (text.find(q) != std::string::npos) continue;
+            if (!normReady) {
+                normText = normalizeForQuoteMatch(text);
+                normReady = true;
+            }
+            const auto normQ = normalizeForQuoteMatch(q);
+            if (normQ.size() < 2 || normText.find(normQ) == std::string::npos)
+                return "quote_mismatch";
         }
     }
-    return true;
+    return "";
 }
 
 struct RequestSlot {
@@ -1508,7 +1568,8 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
         "with one entry per integer id in input order.";
     const auto policy = Json::array({"labels-v2", base, model, escalate, threshold,
                                      env::envFlag("DASHSCOPE_DISABLE_THINKING", true),
-                                     disableBatchReasoning(model)}).dump();
+                                     disableBatchReasoning(model),
+                                     singleReasoningEffort(model)}).dump();
     std::vector<RequestSlot> slots(count);
     std::vector<size_t> pending;
 
@@ -1653,6 +1714,7 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
         }
         for (size_t b = 0; b < size; ++b) {
             const auto i = g.indices[b];
+            std::string failReason = occurrences[b] == 1 ? "" : "occurrences";
             if (occurrences[b] == 1) {
                 try {
                     auto normalized = normalizeLlmOutput(items[b]);
@@ -1660,17 +1722,31 @@ std::vector<LabelResult> inferCalls(const std::vector<TranscriptCall>& calls, bo
                     constexpr std::string_view marker = "<UNTRUSTED_TRANSCRIPT>\n";
                     const auto begin = content.find(marker) + marker.size();
                     const auto end = content.rfind("\n</UNTRUSTED_TRANSCRIPT>");
-                    if (validateLlmOutputSchema(normalized).empty() &&
-                        normalized.at("customer_type_confidence").get<double>() >= threshold &&
-                        groundedBatchItem(items[b], normalized, content.substr(begin, end - begin))) {
-                        finish(i, std::move(normalized));
-                        continue;
+                    if (!validateLlmOutputSchema(normalized).empty()) {
+                        failReason = "schema";
+                    } else {
+                        failReason = groundedBatchFailureReason(items[b], normalized, content.substr(begin, end - begin));
+                        if (failReason.empty()) {
+                            const double conf = normalized.at("customer_type_confidence").get<double>();
+                            const bool canAcceptUnknownLowConf =
+                                escalate.empty() &&
+                                normalized.at("customer_type") == "unknown" &&
+                                conf >= 0.50;
+                            if (conf >= threshold || canAcceptUnknownLowConf) {
+                                finish(i, std::move(normalized));
+                                continue;
+                            }
+                            failReason = "low_confidence";
+                        }
                     }
                 } catch (const Json::exception&) {
-                } catch (const std::runtime_error&) {}
+                    failReason = "json_error";
+                } catch (const std::runtime_error&) {
+                    failReason = "normalize_error";
+                }
             }
             LOG_WARN_KV("dashscope", "Batch item requires single-call verification",
-                        {{"batch_size", size}, {"index", b}, {"occurrences", occurrences[b]}});
+                        {{"batch_size", size}, {"index", b}, {"occurrences", occurrences[b]}, {"reason", failReason}});
             single(i);
         }
     }
