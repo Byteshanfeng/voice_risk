@@ -145,9 +145,13 @@ void little(std::ostream& out, uint32_t value, unsigned bytes) {
     for (unsigned i = 0; i < bytes; ++i) out.put(static_cast<char>(value >> (8 * i)));
 }
 std::string shellQuote(const fs::path& path) {
+#ifdef _WIN32
+    return "\"" + path.string() + "\"";
+#else
     std::string out = "'";
     for (char c : path.string()) out += c == '\'' ? "'\\''" : std::string(1, c);
     return out + "'";
+#endif
 }
 void recordingPcmParity() {
     Temp temp;
@@ -180,8 +184,8 @@ void recordingPcmParity() {
             for (int ch = 0; ch < 2; ++ch) {
                 const auto wav = temp.path / ("legacy-" + std::to_string(ch) + ".wav");
                 const auto command = "ffmpeg -nostdin -v error -y -protocol_whitelist file -i " + shellQuote(audio) +
-                    " -map 0:a:0 -af 'pan=mono|c0=c" + std::to_string(ch) +
-                    "' -ar 16000 -c:a pcm_s16le " + shellQuote(wav);
+                    " -map 0:a:0 -af \"pan=mono|c0=c" + std::to_string(ch) +
+                    "\" -ar 16000 -c:a pcm_s16le " + shellQuote(wav);
                 require(std::system(command.c_str()) == 0, "legacy PCM reference conversion");
                 const auto legacy = vr::readWav16k(wav.string());
                 require(channels[ch].size() == legacy.size(), "single-pass PCM preserves resampled frame count");
@@ -212,6 +216,7 @@ void recordingPcmParity() {
         "stereo silence skip preserves duration and exact JSON");
     require(!fs::exists(scratch), "PCM decode does not create temporary channel WAVs");
 
+#ifndef _WIN32
     // A fake executable makes pipe failures deterministic, without a model.
     const auto executable = temp.path / "ffmpeg";
     Env path("PATH", temp.path.string());
@@ -253,6 +258,7 @@ void recordingPcmParity() {
     }
     script("exec /bin/cat " + shellQuote(interleaved));
     require(vr::detail::decodeRecordingPcm(audio, 3) == expected, "partial PCM frames survive pipe buffer boundaries");
+#endif
 }
 } // namespace
 

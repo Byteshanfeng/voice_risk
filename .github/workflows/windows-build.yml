@@ -3,8 +3,6 @@ name: Windows Build & Package
 on:
   push:
     branches: [main, feat/windows-support]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

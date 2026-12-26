@@ -178,7 +178,7 @@ static const std::vector<std::string> kInjectionPatterns = {
 };
 
 static const std::regex& phoneRegex() {
-    static const std::regex r(R"((?:(?:00|\+)?63[\s()-]*0?[\s()-]*|\b0?)9(?:[\s()-]*[0-9]){9}\b)");
+    static const std::regex r(R"((?:(?:00|\+)?63[\s()-]{0,2}0?[\s()-]{0,2}|\b0?)9(?:[\s()-]{0,2}[0-9]){9}\b)");
     return r;
 }
 static const std::regex& accountRegex() {
