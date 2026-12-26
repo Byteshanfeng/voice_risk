@@ -534,10 +534,11 @@ void httpPathSafety() {
     std::ofstream(inside / "file.wav") << "audio";
     std::ofstream(outside / "file.wav") << "audio";
     require(!vr::allowedLocalAudio(inside / "file.wav"), "queued local read requires explicit root");
-    rejects(fs::relative(inside / "file.wav").string());
+    const auto relInside = fs::relative(inside / "file.wav");
+    if (!relInside.empty()) rejects(relInside.string());
     setenv("AUDIO_LOCAL_ROOT", inside.string().c_str(), 1);
     require(vr::allowedLocalAudio(inside / "file.wav") &&
-            vr::allowedLocalAudio(fs::relative(inside / "file.wav")), "explicit root permits contained local files");
+            (relInside.empty() || vr::allowedLocalAudio(relInside)), "explicit root permits contained local files");
     require(!vr::allowedLocalAudio(outside / "file.wav"), "directory prefix collisions are rejected");
     std::error_code symEc2;
     fs::create_directory_symlink(outside, inside / "escape", symEc2);

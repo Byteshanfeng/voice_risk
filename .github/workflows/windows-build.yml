@@ -60,6 +60,10 @@ jobs:
 
       - name: Run Windows unit tests (non-MySQL)
         run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          }
           $env:PATH = "build-win\Release;$env:VCPKG_ROOT\installed\$env:VCPKG_TRIPLET\bin;$env:PATH"
           ctest --test-dir build-win -C Release --output-on-failure -E "mvp_mysql"
 
