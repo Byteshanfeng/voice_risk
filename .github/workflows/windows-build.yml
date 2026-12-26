@@ -29,7 +29,9 @@ jobs:
           path: |
             C:\vcpkg\installed
             ${{ runner.temp }}\vcpkg-archives
-          key: vcpkg-win64-v1-${{ hashFiles('CMakeLists.txt') }}
+          key: vcpkg-win64-v1-curl-openssl-libmariadb
+          restore-keys: |
+            vcpkg-win64-v1-
 
       - name: Install Windows dependencies via vcpkg
         run: |

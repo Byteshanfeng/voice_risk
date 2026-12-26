@@ -16,8 +16,14 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOGDI
+#define NOGDI
+#endif
 #include <windows.h>
 #include <process.h>
+#ifdef ERROR
+#undef ERROR
+#endif
 #else
 #include <strings.h>
 #include <unistd.h>
