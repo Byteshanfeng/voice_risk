@@ -15,7 +15,6 @@
 #include <charconv>
 #include <algorithm>
 #include <string_view>
-#include <strings.h>
 #include <csignal>
 #include <thread>
 
