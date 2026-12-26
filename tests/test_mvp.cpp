@@ -4,6 +4,7 @@
 #include "http.h"
 #include "phone_normalizer.h"
 #include "pipeline.h"
+#include "platform_compat.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -14,7 +15,10 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
-#include <unistd.h>
+#ifdef _WIN32
+static int setenv(const char* k, const char* v, int overwrite) { return vr::platform::setEnv(k, v, overwrite != 0); }
+static int unsetenv(const char* k) { return vr::platform::unsetEnv(k); }
+#endif
 
 using namespace vr;
 

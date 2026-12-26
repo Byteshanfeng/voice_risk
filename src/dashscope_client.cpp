@@ -2,6 +2,7 @@
 #include "curl_global.h"
 #include "env_utils.h"
 #include "logger.h"
+#include "platform_compat.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -10,11 +11,13 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#ifndef _WIN32
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 #include <future>
 #include <limits>
 #include <list>
@@ -904,7 +907,34 @@ struct TranscriptLruCache {
                 const auto parent = std::filesystem::path(cacheFile).parent_path();
                 if (!parent.empty()) std::filesystem::create_directories(parent);
                 if (needCompact) {
-                    const std::string tmp = cacheFile + ".tmp." + std::to_string(::getpid());
+                    const std::string tmp = cacheFile + ".tmp." + std::to_string(platform::getPid());
+#ifdef _WIN32
+                    bool writeOk = false;
+                    {
+                        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+                        if (out) {
+                            writeOk = true;
+                            for (auto rit = snapshot.rbegin(); rit != snapshot.rend() && writeOk; ++rit) {
+                                const std::string row = nlohmann::json{{"k", rit->first}, {"v", rit->second}}.dump() + '\n';
+                                out.write(row.data(), static_cast<std::streamsize>(row.size()));
+                                if (!out) writeOk = false;
+                            }
+                            out.flush();
+                            if (!out) writeOk = false;
+                        }
+                    }
+                    std::error_code ec;
+                    if (writeOk) {
+                        platform::renameReplace(tmp, cacheFile, ec);
+                        if (ec) {
+                            std::filesystem::remove(tmp, ec);
+                            LOG_WARN("dashscope", "failed to rename compacted LLM cache file");
+                        }
+                    } else {
+                        std::filesystem::remove(tmp, ec);
+                        LOG_WARN("dashscope", "failed to write compacted LLM cache file");
+                    }
+#else
                     int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
                     if (fd >= 0) {
                         bool writeOk = true;
@@ -925,7 +955,7 @@ struct TranscriptLruCache {
                         if (::close(fd) != 0) writeOk = false;
                         std::error_code ec;
                         if (writeOk) {
-                            std::filesystem::rename(tmp, cacheFile, ec);
+                            platform::renameReplace(tmp, cacheFile, ec);
                             if (ec) {
                                 std::filesystem::remove(tmp, ec);
                                 LOG_WARN("dashscope", "failed to rename compacted LLM cache file");
@@ -935,7 +965,16 @@ struct TranscriptLruCache {
                             LOG_WARN("dashscope", "failed to write compacted LLM cache file");
                         }
                     }
+#endif
                 } else {
+#ifdef _WIN32
+                    std::ofstream out(cacheFile, std::ios::binary | std::ios::app);
+                    if (out) {
+                        const std::string row = nlohmann::json{{"k", key}, {"v", val}}.dump() + '\n';
+                        out.write(row.data(), static_cast<std::streamsize>(row.size()));
+                        if (!out) LOG_WARN("dashscope", "failed to append LLM cache entry");
+                    }
+#else
                     int fd = ::open(cacheFile.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
                     if (fd >= 0) {
                         const std::string row = nlohmann::json{{"k", key}, {"v", val}}.dump() + '\n';
@@ -943,6 +982,7 @@ struct TranscriptLruCache {
                             LOG_WARN("dashscope", "failed to append LLM cache entry");
                         ::close(fd);
                     }
+#endif
                 }
             } catch (const std::exception& e) {
                 LOG_WARN("dashscope", std::string("LLM disk cache write failed: ") + e.what());

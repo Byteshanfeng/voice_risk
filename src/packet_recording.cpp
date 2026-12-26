@@ -1,5 +1,6 @@
 #include "packet_recording.h"
 #include "env_utils.h"
+#include "platform_compat.h"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -7,15 +8,17 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <fcntl.h>
 #include <fstream>
-#include <signal.h>
 #include <stdexcept>
 #include <string>
-#include <sys/wait.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace vr {
 namespace {
@@ -28,6 +31,42 @@ constexpr uint64_t maxSamples = uint64_t(sampleRate) * 3600 * 4;
 int runFfmpegNoShell(const std::vector<std::string> &args, int timeoutSec = 0) {
     if (args.empty()) return -1;
     if (timeoutSec <= 0) timeoutSec = env::boundedInt("FFMPEG_TIMEOUT_SECONDS", 120, 5, 3600);
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE nul = ::CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    if (nul != INVALID_HANDLE_VALUE) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = nul;
+        si.hStdOutput = nul;
+        si.hStdError = nul;
+    }
+    std::string cmdLine = platform::buildWindowsCommandLine(args);
+    PROCESS_INFORMATION pi{};
+    const BOOL ok = ::CreateProcessA(nullptr, cmdLine.data(), nullptr, nullptr,
+                                     nul != INVALID_HANDLE_VALUE ? TRUE : FALSE,
+                                     CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    if (nul != INVALID_HANDLE_VALUE) ::CloseHandle(nul);
+    if (!ok) return -1;
+    const DWORD waitMs = static_cast<DWORD>(std::min<int64_t>(int64_t(timeoutSec) * 1000, 0x7FFFFFFF));
+    const DWORD wr = ::WaitForSingleObject(pi.hProcess, waitMs);
+    DWORD exitCode = 1;
+    if (wr == WAIT_OBJECT_0) {
+        ::GetExitCodeProcess(pi.hProcess, &exitCode);
+    } else {
+        ::TerminateProcess(pi.hProcess, 1);
+        ::WaitForSingleObject(pi.hProcess, 5000);
+        exitCode = 1;
+    }
+    ::CloseHandle(pi.hThread);
+    ::CloseHandle(pi.hProcess);
+    return exitCode == 0 ? 0 : -1;
+#else
     // Construct argv before fork() so the child never calls async-signal-unsafe malloc().
     std::vector<char *> argv;
     argv.reserve(args.size() + 1);
@@ -66,6 +105,7 @@ int runFfmpegNoShell(const std::vector<std::string> &args, int timeoutSec = 0) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+#endif
 }
 constexpr std::array<uint8_t, 4> signature{0xff, 0xff, 0, 3};
 

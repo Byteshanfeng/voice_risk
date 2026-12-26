@@ -1,6 +1,7 @@
 #include "object_store.h"
 #include "audio_path_safety.h"
 #include "http.h"
+#include "platform_compat.h"
 #include "recording_asr.h"
 #include "../src/recording_pcm.h"
 #include "dashscope_client.h"
@@ -19,17 +20,22 @@
 #include <fstream>
 #include <future>
 #include <limits>
-#include <sys/wait.h>
 #include <iomanip>
 #include <iterator>
 #include <mutex>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
-#include <sys/resource.h>
 #include <thread>
 #include <tuple>
+#ifndef _WIN32
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
+#else
+static int setenv(const char* k, const char* v, int overwrite) { return vr::platform::setEnv(k, v, overwrite != 0); }
+static int unsetenv(const char* k) { return vr::platform::unsetEnv(k); }
+#endif
 
 namespace {
 namespace fs = std::filesystem;
@@ -39,9 +45,7 @@ void require(bool ok, const char* message) {
 struct Temp {
     fs::path path;
     Temp() {
-        auto pattern = (fs::temp_directory_path() / "test-io-XXXXXX").string();
-        require(mkdtemp(pattern.data()) != nullptr, "temporary directory");
-        path = pattern;
+        path = vr::platform::createTempDir("test-io-");
     }
     ~Temp() { std::error_code ec; fs::remove_all(path, ec); }
 };
@@ -390,6 +394,7 @@ void objectStoreSafety() {
     require(!vr::downloadAudio("folder/a b.wav", file.string()), "Content-Length above cap is rejected");
     setenv("S3_MAX_DOWNLOAD_BYTES", "5", 1);
     require(!vr::downloadAudio("chunked.wav", file.string()), "chunked response is capped without Content-Length");
+#ifndef _WIN32
     // Force buffered output to fail at close, without needing a full physical disk.
     struct FileLimit {
         rlimit previous{};
@@ -410,6 +415,7 @@ void objectStoreSafety() {
     require(std::string(std::istreambuf_iterator<char>(preserved), {}) == "audio", "failed write preserves published file");
     require(std::distance(fs::directory_iterator(temp.path), fs::directory_iterator{}) == 1,
             "failed write removes temporary download");
+#endif
 }
 void objectStoreValidation() {
     vr::ObjectStoreConfig cfg;
@@ -538,6 +544,7 @@ void httpPathSafety() {
     require(!vr::allowedLocalAudio(inside / "escape/file.wav"), "canonical root boundary rejects symlink escape");
 }
 
+#ifndef _WIN32
 void audioProcessSafety() {
     Temp temp;
     const auto script = [&](const char* name, const std::string& body) {
@@ -585,13 +592,16 @@ void audioProcessSafety() {
                 "timed-out audio child is reaped and cannot become a zombie");
     }
 }
+#endif
 } // namespace
 void runObjectStoreTargetTests() {
     objectStoreTargets();
     objectStoreValidation();
     localPathBoundarySafety();
     promptBoundarySafety();
+#ifndef _WIN32
     audioProcessSafety();
+#endif
 }
 
 void runIoSafetyTests() {

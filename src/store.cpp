@@ -1,6 +1,7 @@
 #include "store.h"
 #include "env_utils.h"
 #include "phone_normalizer.h"
+#include "platform_compat.h"
 #include <chrono>
 #include <fstream>
 #include <random>
@@ -113,7 +114,7 @@ void loadEnvironment() {
         if (val.size() >= 2 && (val.front() == '"' || val.front() == '\'') && val.back() == val.front())
             val = val.substr(1, val.size() - 2);
         if (!key.empty())
-            setenv(key.c_str(), val.c_str(), 0);
+            platform::setEnv(key.c_str(), val.c_str(), false);
     }
 }
 

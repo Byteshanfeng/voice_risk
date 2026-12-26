@@ -4,7 +4,13 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#if __has_include(<mysql.h>)
 #include <mysql.h>
+#elif __has_include(<mysql/mysql.h>)
+#include <mysql/mysql.h>
+#else
+#include <mysql.h>
+#endif
 #include <nlohmann/json.hpp>
 
 namespace vr {

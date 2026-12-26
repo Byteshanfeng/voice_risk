@@ -1,9 +1,9 @@
 #include "packet_recording.h"
 #include "logger.h"
+#include "platform_compat.h"
 #include "recording_asr.h"
 #include <fstream>
 #include <iostream>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
             artifact["packet_capture"] = audio != source;
             artifact["asr_fingerprint"] = vr::asrFingerprint(hash, cfg, channels, audio != source);
             auto pending = result;
-            pending += ".tmp." + std::to_string(::getpid());
+            pending += ".tmp." + std::to_string(vr::platform::getPid());
             struct PendingGuard {
                 fs::path p;
                 bool active = true;
@@ -56,7 +56,9 @@ int main(int argc, char** argv) {
                 f.close();
                 if (!f) throw std::runtime_error("cannot write ASR artifact");
             }
-            fs::rename(pending, result);
+            std::error_code renEc;
+            vr::platform::renameReplace(pending, result, renEc);
+            if (renEc) throw std::runtime_error("cannot rename ASR artifact: " + renEc.message());
             guard.active = false;
             std::cout << hash << '\n' << std::flush;
         } catch (const std::exception& e) {
