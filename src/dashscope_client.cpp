@@ -200,11 +200,19 @@ static const std::regex& tinRegex() {
 
 std::string maskTranscriptIdentifiers(const std::string& text) {
     std::string result = text;
-    result = std::regex_replace(result, phoneRegex(), "[PHONE]");
-    result = std::regex_replace(result, emailRegex(), "[EMAIL]");
-    result = std::regex_replace(result, sssRegex(), "[ID]");
-    result = std::regex_replace(result, accountRegex(), "[ACCOUNT]");
-    result = std::regex_replace(result, tinRegex(), "[ID]");
+    const bool hasDigit = std::any_of(result.begin(), result.end(),
+                                      [](unsigned char c) { return std::isdigit(c) != 0; });
+    if (hasDigit) {
+        result = std::regex_replace(result, phoneRegex(), "[PHONE]");
+    }
+    if (result.find('@') != std::string::npos) {
+        result = std::regex_replace(result, emailRegex(), "[EMAIL]");
+    }
+    if (hasDigit) {
+        result = std::regex_replace(result, sssRegex(), "[ID]");
+        result = std::regex_replace(result, accountRegex(), "[ACCOUNT]");
+        result = std::regex_replace(result, tinRegex(), "[ID]");
+    }
     return result;
 }
 
