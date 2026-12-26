@@ -1,0 +1,102 @@
+name: Windows Build & Package
+
+on:
+  push:
+    branches: [main, feat/windows-support]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-win64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_TRIPLET: x64-windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\vcpkg\installed
+            ${{ runner.temp }}\vcpkg-archives
+          key: vcpkg-win64-v1-curl-openssl-libmariadb
+          restore-keys: |
+            vcpkg-win64-v1-
+
+      - name: Install Windows dependencies via vcpkg
+        run: |
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "${{ runner.temp }}\vcpkg-archives"
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_ROOT\vcpkg.exe" install curl openssl libmariadb --triplet "$env:VCPKG_TRIPLET"
+
+      - name: Configure CMake (portable x64 AVX2, no AVX-512)
+        run: |
+          cmake -S . -B build-win `
+            -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TRIPLET" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DGGML_NATIVE=OFF `
+            -DGGML_AVX=ON `
+            -DGGML_AVX2=ON `
+            -DGGML_FMA=ON `
+            -DGGML_F16C=ON `
+            -DGGML_AVX512=OFF `
+            -DBUILD_TESTING=ON
+
+      - name: Build Release targets
+        run: |
+          cmake --build build-win --config Release --parallel
+
+      - name: Run Windows unit tests (non-MySQL)
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          }
+          $env:PATH = "build-win\Release;$env:VCPKG_ROOT\installed\$env:VCPKG_TRIPLET\bin;$env:PATH"
+          ctest --test-dir build-win -C Release --output-on-failure -E "mvp_mysql"
+
+      - name: Assemble portable Windows bundle
+        run: |
+          $dist = "dist\voice_risk_mvp-win64"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item "build-win\Release\voice_risk_mvp.exe" $dist
+          Copy-Item "build-win\Release\voice_risk_asr.exe" $dist
+          Copy-Item "build-win\Release\*.dll" $dist -ErrorAction SilentlyContinue
+          Copy-Item "$env:VCPKG_ROOT\installed\$env:VCPKG_TRIPLET\bin\*.dll" $dist -ErrorAction SilentlyContinue
+          Copy-Item "resources" "$dist\resources" -Recurse -Force
+          Copy-Item "deploy" "$dist\deploy" -Recurse -Force
+          Copy-Item ".env.example" "$dist\.env.example"
+          Copy-Item "README.md" "$dist\README.md"
+          @"
+          voice_risk_mvp Windows 绿色便携版使用说明
+          ========================================
+
+          1. 将 .env.example 复制为 .env，按需填写 MySQL、OSS/S3、LLM API Key 以及 WHISPER_MODEL_PATH。
+          2. 准备 Whisper ggml 模型文件（推荐老电脑使用 ggml-small.bin 或 ggml-large-v3-turbo-q5_0.bin）。
+          3. 如需解码非标准音频或 G.729，请安装 ffmpeg 并加入系统 PATH（标准 v3 PCMU/PCMA .rec 录音无需 ffmpeg）。
+          4. 在当前目录打开 PowerShell / CMD 运行：
+             .\voice_risk_mvp.exe offline-worker
+             或启动 HTTP 接口：
+             .\voice_risk_mvp.exe serve
+          "@ | Set-Content -Encoding UTF8 "$dist\Windows使用说明.txt"
+          Compress-Archive -Path "$dist\*" -DestinationPath "dist\voice_risk_mvp-win64.zip" -Force
+          Get-Item "dist\voice_risk_mvp-win64.zip" | Select-Object Name, Length
+
+      - name: Upload portable Windows zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice_risk_mvp-win64
+          path: dist/voice_risk_mvp-win64.zip
+          retention-days: 30

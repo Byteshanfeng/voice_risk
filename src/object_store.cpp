@@ -2,6 +2,7 @@
 #include "curl_global.h"
 #include "env_utils.h"
 #include "logger.h"
+#include "platform_compat.h"
 #include <curl/curl.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -23,7 +24,6 @@
 #include <vector>
 #include <set>
 #include <stdexcept>
-#include <unistd.h>
 
 namespace vr {
 
@@ -418,7 +418,7 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
     if (!parent.empty())
         std::filesystem::create_directories(parent);
     static std::atomic<uint64_t> gDownloadSeq{0};
-    const std::string tempPath = localPath + ".downloading." + std::to_string(getpid()) + "." +
+    const std::string tempPath = localPath + ".downloading." + std::to_string(platform::getPid()) + "." +
                                  std::to_string(gDownloadSeq.fetch_add(1, std::memory_order_relaxed));
     struct TempFileGuard {
         std::string path;
@@ -496,7 +496,7 @@ bool downloadAudio(const std::string& objectKey, const std::string& localPath) {
         return false;
     }
     std::error_code ec;
-    std::filesystem::rename(tempPath, localPath, ec);
+    platform::renameReplace(tempPath, localPath, ec);
     if (ec) {
         LOG_ERROR("object_store", "downloadAudio: publish error");
         return false;

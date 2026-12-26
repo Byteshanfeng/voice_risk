@@ -1,5 +1,10 @@
 #include "whisper_runner.h"
+#include "platform_compat.h"
 #include "whisper.h"
+#ifdef _WIN32
+static int setenv(const char* k, const char* v, int overwrite) { return vr::platform::setEnv(k, v, overwrite != 0); }
+static int unsetenv(const char* k) { return vr::platform::unsetEnv(k); }
+#endif
 #include <atomic>
 #include <barrier>
 #include <chrono>

@@ -29,12 +29,18 @@ void requestWorkerStop(int) {
     stopWorker.store(true, std::memory_order_relaxed);
 }
 void installWorkerSignals() {
+#ifdef _WIN32
+    if (std::signal(SIGINT, requestWorkerStop) == SIG_ERR ||
+        std::signal(SIGTERM, requestWorkerStop) == SIG_ERR)
+        throw std::runtime_error("cannot install worker signal handlers");
+#else
     struct sigaction action{};
     action.sa_handler = requestWorkerStop;
     action.sa_flags = SA_RESTART;
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGINT, &action, nullptr) != 0 || sigaction(SIGTERM, &action, nullptr) != 0)
         throw std::runtime_error("cannot install worker signal handlers");
+#endif
 }
 
 struct LabelWork {

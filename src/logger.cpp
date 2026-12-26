@@ -1,4 +1,5 @@
 #include "logger.h"
+#include "platform_compat.h"
 #include <algorithm>
 #include <charconv>
 #include <cctype>
@@ -88,11 +89,11 @@ struct Logger {
             for (uint64_t i = config.backups; i > 1; --i) {
                 auto source = config.file + "." + std::to_string(i - 1);
                 if (fs::exists(source, ec)) {
-                    fs::rename(source, config.file + "." + std::to_string(i), ec);
+                    platform::renameReplace(source, config.file + "." + std::to_string(i), ec);
                     if (ec) return false;
                 } else if (ec) return false;
             }
-            fs::rename(config.file, config.file + ".1", ec);
+            platform::renameReplace(config.file, config.file + ".1", ec);
             if (ec) return false;
         }
         open();

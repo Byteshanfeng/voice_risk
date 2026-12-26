@@ -2,9 +2,11 @@
 #include "recording_pcm.h"
 #include "env_utils.h"
 #include "logger.h"
+#include "platform_compat.h"
 #include <openssl/evp.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -15,23 +17,23 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <unistd.h>
 #include <cerrno>
 #include <chrono>
+#include <thread>
+#ifndef _WIN32
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 namespace vr {
 using Json = nlohmann::json;
 // Private scratch space for recording unpacking and other intermediate artifacts.
 RecordingScratch::RecordingScratch() {
-    auto pattern = (fs::temp_directory_path() / "voice-mvp-XXXXXX").string();
-    if (!mkdtemp(pattern.data()))
-        throw std::runtime_error("cannot create recording scratch directory");
-    path = pattern;
+    path = platform::createTempDir("voice-mvp-");
 }
 
 RecordingScratch::~RecordingScratch() {
@@ -40,6 +42,135 @@ RecordingScratch::~RecordingScratch() {
 }
 
 namespace {
+#ifdef _WIN32
+struct WinPipe {
+    HANDLE reader = nullptr;
+    HANDLE writer = nullptr;
+    WinPipe() {
+        SECURITY_ATTRIBUTES sa{};
+        sa.nLength = sizeof(sa);
+        sa.bInheritHandle = TRUE;
+        if (!::CreatePipe(&reader, &writer, &sa, 0))
+            throw std::runtime_error("cannot create audio process pipe");
+        if (!::SetHandleInformation(reader, HANDLE_FLAG_INHERIT, 0)) {
+            ::CloseHandle(reader);
+            ::CloseHandle(writer);
+            reader = writer = nullptr;
+            throw std::runtime_error("cannot configure audio process pipe");
+        }
+    }
+    WinPipe(const WinPipe&) = delete;
+    WinPipe& operator=(const WinPipe&) = delete;
+    ~WinPipe() {
+        if (reader) ::CloseHandle(reader);
+        if (writer) ::CloseHandle(writer);
+    }
+    void closeWriter() {
+        if (writer) {
+            ::CloseHandle(writer);
+            writer = nullptr;
+        }
+    }
+};
+
+template <class Consume>
+void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
+    if (args.empty()) throw std::runtime_error("empty audio process command");
+    WinPipe output, diagnostics;
+    SECURITY_ATTRIBUTES nulSa{};
+    nulSa.nLength = sizeof(nulSa);
+    nulSa.bInheritHandle = TRUE;
+    HANDLE nulIn = ::CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 &nulSa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nulIn != INVALID_HANDLE_VALUE ? nulIn : nullptr;
+    si.hStdOutput = output.writer;
+    si.hStdError = diagnostics.writer;
+
+    std::string cmdLine = platform::buildWindowsCommandLine(args);
+    PROCESS_INFORMATION pi{};
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(env::boundedInt("FFMPEG_TIMEOUT_SECONDS", 120, 5, 3600));
+    const BOOL ok = ::CreateProcessA(nullptr, cmdLine.data(), nullptr, nullptr, TRUE,
+                                     CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    if (nulIn != INVALID_HANDLE_VALUE) ::CloseHandle(nulIn);
+    if (!ok) throw std::runtime_error("cannot spawn audio process: " + args[0]);
+    output.closeWriter();
+    diagnostics.closeWriter();
+
+    struct ChildGuard {
+        HANDLE proc = nullptr;
+        HANDLE thread = nullptr;
+        std::atomic<bool> complete{false};
+        ~ChildGuard() {
+            if (proc) {
+                if (!complete.load(std::memory_order_acquire)) {
+                    ::TerminateProcess(proc, 1);
+                    ::WaitForSingleObject(proc, 5000);
+                }
+                ::CloseHandle(proc);
+            }
+            if (thread) ::CloseHandle(thread);
+        }
+    } child{pi.hProcess, pi.hThread};
+
+    std::string detail;
+    constexpr size_t maxDetail = 4096;
+    bool truncated = false;
+    std::thread stderrReader([&]() {
+        std::array<char, 8192> buf;
+        DWORD n = 0;
+        while (::ReadFile(diagnostics.reader, buf.data(), static_cast<DWORD>(buf.size()), &n, nullptr) && n > 0) {
+            const size_t keep = std::min<size_t>(n, maxDetail - detail.size());
+            detail.append(buf.data(), keep);
+            truncated |= keep < n;
+        }
+    });
+
+    std::atomic<bool> timedOut{false};
+    std::thread watchdog([&]() {
+        while (!child.complete.load(std::memory_order_acquire)) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                timedOut.store(true, std::memory_order_relaxed);
+                ::TerminateProcess(child.proc, 1);
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    });
+
+    std::array<unsigned char, 64 * 1024> buffer;
+    DWORD bytes = 0;
+    while (::ReadFile(output.reader, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) && bytes > 0) {
+        consume(buffer.data(), static_cast<size_t>(bytes));
+        if (std::chrono::steady_clock::now() >= deadline) {
+            timedOut.store(true, std::memory_order_relaxed);
+            ::TerminateProcess(child.proc, 1);
+            break;
+        }
+    }
+
+    ::WaitForSingleObject(child.proc, 5000);
+    child.complete.store(true, std::memory_order_release);
+    if (watchdog.joinable()) watchdog.join();
+    if (stderrReader.joinable()) stderrReader.join();
+
+    if (timedOut.load(std::memory_order_relaxed))
+        throw std::runtime_error(args[0] + " timed out");
+
+    DWORD exitCode = 1;
+    if (!::GetExitCodeProcess(child.proc, &exitCode)) exitCode = 1;
+    const bool failed = exitCode != 0;
+    if (!detail.empty() || failed)
+        logEvent(failed ? LogLevel::ERROR : LogLevel::WARN, args[0], "audio process diagnostic",
+                 {{"detail", detail}, {"truncated", truncated},
+                  {"exit_code", static_cast<int>(exitCode)}});
+    if (failed)
+        throw std::runtime_error(args[0] + " failed");
+}
+#else
 struct AudioPipe {
     int reader = -1, writer = -1;
     AudioPipe() {
@@ -157,6 +288,7 @@ void runAudioProcess(const std::vector<std::string>& args, Consume consume) {
     if (failed)
         throw std::runtime_error(args[0] + " failed");
 }
+#endif
 } // namespace
 
 std::vector<std::vector<float>> detail::decodeRecordingPcm(const fs::path& audio, int count) {

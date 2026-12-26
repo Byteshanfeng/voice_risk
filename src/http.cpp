@@ -1,4 +1,5 @@
 #include "http.h"
+#include "platform_compat.h"
 #include "audio_path_safety.h"
 #include "logger.h"
 #include <openssl/rand.h>
@@ -14,7 +15,6 @@
 #include <charconv>
 #include <algorithm>
 #include <string_view>
-#include <strings.h>
 #include <csignal>
 #include <thread>
 
@@ -80,7 +80,7 @@ bool authorized(const httplib::Request &req, const ApiKeyDigest &expected) {
     };
     const auto auth = req.get_header_value("Authorization");
     constexpr std::string_view prefix = "Bearer ";
-    if (auth.size() > prefix.size() && strncasecmp(auth.data(), prefix.data(), prefix.size()) == 0) {
+    if (auth.size() > prefix.size() && platform::strnicmp(auth.data(), prefix.data(), prefix.size()) == 0) {
         auto start = auth.find_first_not_of(' ', prefix.size());
         if (start != std::string::npos && matches(std::string_view(auth).substr(start)))
             return true;
@@ -125,6 +125,25 @@ static_assert(std::atomic<bool>::is_always_lock_free);
 std::atomic<bool> httpStopRequested{false};
 void requestHttpStop(int) { httpStopRequested.store(true, std::memory_order_relaxed); }
 struct HttpSignals {
+#ifdef _WIN32
+    void (*previousInt)(int) = SIG_DFL;
+    void (*previousTerm)(int) = SIG_DFL;
+    HttpSignals() {
+        httpStopRequested.store(false, std::memory_order_relaxed);
+        previousInt = std::signal(SIGINT, requestHttpStop);
+        if (previousInt == SIG_ERR)
+            throw std::runtime_error("cannot install HTTP signal handler");
+        previousTerm = std::signal(SIGTERM, requestHttpStop);
+        if (previousTerm == SIG_ERR) {
+            std::signal(SIGINT, previousInt);
+            throw std::runtime_error("cannot install HTTP signal handler");
+        }
+    }
+    ~HttpSignals() {
+        std::signal(SIGINT, previousInt);
+        std::signal(SIGTERM, previousTerm);
+    }
+#else
     struct sigaction previousInt{}, previousTerm{};
     HttpSignals() {
         httpStopRequested.store(false, std::memory_order_relaxed);
@@ -142,6 +161,7 @@ struct HttpSignals {
         sigaction(SIGINT, &previousInt, nullptr);
         sigaction(SIGTERM, &previousTerm, nullptr);
     }
+#endif
 };
 } // namespace
 void configureHttp(httplib::Server &server, CallsQuery queryCalls) {

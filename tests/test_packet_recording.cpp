@@ -1,4 +1,5 @@
 #include "packet_recording.h"
+#include "platform_compat.h"
 #include "recording_asr.h"
 #include "../src/recording_pcm.h"
 #include <cmath>
@@ -12,8 +13,11 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
-#include <unistd.h>
 #include <vector>
+#ifdef _WIN32
+static int setenv(const char* k, const char* v, int overwrite) { return vr::platform::setEnv(k, v, overwrite != 0); }
+static int unsetenv(const char* k) { return vr::platform::unsetEnv(k); }
+#endif
 
 namespace fs = std::filesystem;
 namespace {
@@ -27,10 +31,7 @@ void require(bool condition, const char *message) {
 struct Temp {
     fs::path path;
     Temp() {
-        auto pattern = (fs::temp_directory_path() / "test-rec-XXXXXX").string();
-        if (!mkdtemp(pattern.data()))
-            throw std::runtime_error("mkdtemp failed");
-        path = pattern;
+        path = vr::platform::createTempDir("test-rec-");
     }
     ~Temp() {
         std::error_code error;
