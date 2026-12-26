@@ -231,6 +231,11 @@ void whisperLogging(Capture& capture, const fs::path& dir) {
           "Whisper native logs bypassed filtering, context or redaction");
 }
 void decoderLogging(Capture& capture, const fs::path& dir) {
+#ifdef _WIN32
+    (void)capture;
+    (void)dir;
+    return;
+#else
     capture.clear();
     const auto probe = dir / "ffprobe";
     std::ofstream(probe) << R"(#!/bin/sh
@@ -241,7 +246,7 @@ printf '{"streams":[{"channels":2}]}'
     fs::permissions(probe, fs::perms::owner_all);
     const auto original = std::getenv("PATH");
     const auto path = original ? std::optional<std::string>(original) : std::nullopt;
-    setenv("PATH", dir.c_str(), 1);
+    setenv("PATH", dir.string().c_str(), 1);
     const auto channels = probeChannelCount(dir / "audio.wav");
     if (path) setenv("PATH", path->c_str(), 1);
     else unsetenv("PATH");
@@ -251,6 +256,7 @@ printf '{"streams":[{"channels":2}]}'
           events[0].at("detail").get<std::string>().size() <= 4096 &&
           capture.err.str().find("fixture-http-secret") == std::string::npos,
           "decoder diagnostics must be drained separately, bounded and redacted");
+#endif
 }
 // Exercise the real HTTP parser, routing, exception handler and response writer
 // without requiring a listening socket or a database.

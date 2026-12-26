@@ -459,13 +459,14 @@ void localPathBoundarySafety() {
     fs::create_directories(outside);
     std::ofstream(root / "file.wav") << "audio";
     std::ofstream(outside / "file.wav") << "audio";
-    fs::create_directory_symlink(outside, root / "escape");
+    std::error_code symEc;
+    fs::create_directory_symlink(outside, root / "escape", symEc);
     Env configured("AUDIO_LOCAL_ROOT", "");
     require(!vr::allowedLocalAudio(root / "file.wav"), "no root means no queued local reads");
-    setenv("AUDIO_LOCAL_ROOT", root.c_str(), 1);
+    setenv("AUDIO_LOCAL_ROOT", root.string().c_str(), 1);
     require(vr::allowedLocalAudio(root / "file.wav"), "configured root allows contained local file");
     require(!vr::allowedLocalAudio(outside / "file.wav") &&
-            !vr::allowedLocalAudio(root / "escape/file.wav"), "component and symlink boundaries are enforced");
+            (symEc || !vr::allowedLocalAudio(root / "escape/file.wav")), "component and symlink boundaries are enforced");
     Env bucket("S3_BUCKET_AUDIO", "audio"), crossBucket("S3_ALLOW_CROSS_BUCKET", "");
     for (const char* option : {"", "0", "true", "yes", "01"}) {
         setenv("S3_ALLOW_CROSS_BUCKET", option, 1);
@@ -534,14 +535,17 @@ void httpPathSafety() {
     std::ofstream(outside / "file.wav") << "audio";
     require(!vr::allowedLocalAudio(inside / "file.wav"), "queued local read requires explicit root");
     rejects(fs::relative(inside / "file.wav").string());
-    setenv("AUDIO_LOCAL_ROOT", inside.c_str(), 1);
+    setenv("AUDIO_LOCAL_ROOT", inside.string().c_str(), 1);
     require(vr::allowedLocalAudio(inside / "file.wav") &&
             vr::allowedLocalAudio(fs::relative(inside / "file.wav")), "explicit root permits contained local files");
     require(!vr::allowedLocalAudio(outside / "file.wav"), "directory prefix collisions are rejected");
-    fs::create_symlink(outside, inside / "escape");
-    rejects((inside / "escape/file.wav").string());
+    std::error_code symEc2;
+    fs::create_directory_symlink(outside, inside / "escape", symEc2);
+    if (!symEc2) {
+        rejects((inside / "escape/file.wav").string());
+        require(!vr::allowedLocalAudio(inside / "escape/file.wav"), "canonical root boundary rejects symlink escape");
+    }
     rejects((outside / "file.wav").string());
-    require(!vr::allowedLocalAudio(inside / "escape/file.wav"), "canonical root boundary rejects symlink escape");
 }
 
 #ifndef _WIN32
